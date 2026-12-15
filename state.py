@@ -62,28 +62,48 @@ class PlayerState:
                             # where a player is but not where they'll be next tick.
 
 
-class BallMode(Enum):
-    HELD = "held"       # a player has it
-    PASS = "pass"       # in the air toward a teammate; can be intercepted
-    SHOT = "shot"       # in the air toward the hoop; ends in make or miss
-    LOOSE = "loose"     # nobody has it: after a deflection or a missed shot
+# ---------------------------------------------------------------------------
+# The ball. CONCEPT: a tagged union ("make invalid states unrepresentable").
+# The ball is exactly ONE of these four classes, and each class has only the
+# fields that mode needs. A "held ball with a pass target" can't even be
+# written, so that bug can't happen.
+#
+# "Going through the hoop" is NOT a mode: it's an event that happens for one
+# instant and ends the possession. Events go in PossessionResult.
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Held:
+    """A player has the ball. Its position is the holder's position."""
+    holder: int
 
 
 @dataclass
-class BallState:
-    """
-    The ball is in exactly one mode. Each mode needs different information,
-    so some fields are only meaningful in certain modes (noted below).
+class Pass:
+    """In the air toward a teammate. Can be intercepted."""
+    passer: int
+    target: int
+    pos: np.ndarray
+    vel: np.ndarray
 
-    "Going through the hoop" is NOT a mode: it's an event that happens for
-    one instant and ends the possession. Events go in PossessionResult.
-    """
-    mode: BallMode
-    pos: np.ndarray                     # always meaningful
-    vel: np.ndarray                     # PASS, SHOT, LOOSE
-    holder: int | None = None           # HELD: which player
-    target: int | None = None           # PASS: intended receiver
-    shooter: int | None = None          # SHOT: who shot it (for 2 vs 3 points)
+
+@dataclass
+class Shot:
+    """In the air toward the hoop. Ends in a make or a miss."""
+    shooter: int
+    released_from: np.ndarray   # decides 2 vs 3 points, and shot distance
+    pos: np.ndarray
+    vel: np.ndarray
+
+
+@dataclass
+class Loose:
+    """Nobody has it: after a deflection or a missed shot."""
+    pos: np.ndarray
+    vel: np.ndarray
+
+
+Ball = Held | Pass | Shot | Loose
 
 
 @dataclass
@@ -133,7 +153,7 @@ class GameState:
     the random number generator is saved too, which is why it's here.
     """
     players: list[PlayerState]
-    ball: BallState
+    ball: Ball
     play: PlayState
     defense: DefenseState
     shot_clock: float = SHOT_CLOCK_SECONDS
@@ -151,6 +171,19 @@ class GameState:
     def snapshot(self) -> GameState:
         """A full copy, RNG included. Used to test pause/resume."""
         return copy.deepcopy(self)
+
+
+def ball_position(state: GameState) -> np.ndarray:
+    """
+    Where the ball is. A held ball has no position of its own (one source of
+    truth: it's wherever the holder is), so we look it up.
+    `match` picks the branch based on which of the four classes the ball is.
+    """
+    match state.ball:
+        case Held(holder=h):
+            return state.players[h].pos
+        case Pass(pos=p) | Shot(pos=p) | Loose(pos=p):
+            return p
 
 
 def distance_to_hoop(pos: np.ndarray) -> float:
