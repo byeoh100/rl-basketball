@@ -1,0 +1,166 @@
+"""
+The simulation's state: everything needed to pause a possession and resume it
+with the exact same outcome.
+
+Design decisions (Day 1):
+- Requirement: "Given how the defense is set up, which play should the offense call?"
+- One step of the environment = one half-court possession. Only the shot clock matters.
+- All players are identical (no height, speed or skill differences), so any
+  difference in outcomes comes from the play and the defense, not the roster.
+- The offensive play-caller sees player positions, not the defensive scheme's name.
+
+CONCEPT: state vs observation vs action
+- State: what changes over time and must be saved (this file).
+- Observation: the part of the state an agent can see (built later, from this).
+- Action: what an agent can choose (also later).
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from enum import Enum
+
+import numpy as np
+
+# ---------------------------------------------------------------------------
+# Court geometry, in feet. Real NBA dimensions, so we can compare shot
+# distances with real NBA data later (Dec 26).
+# Origin (0, 0) is the corner of the baseline. x runs sideline to sideline,
+# y runs from the baseline toward half court.
+# ---------------------------------------------------------------------------
+COURT_WIDTH = 50.0          # sideline to sideline
+HALF_COURT_LENGTH = 47.0    # baseline to half court
+HOOP = np.array([25.0, 5.25])   # center of the rim
+THREE_POINT_RADIUS = 23.75      # arc distance from the hoop
+CORNER_THREE_X = 3.0            # corner three line: 3 ft in from each sideline (22 ft from hoop)
+
+TICK_SECONDS = 0.1          # one simulation tick
+SHOT_CLOCK_SECONDS = 24.0
+PLAYERS_PER_TEAM = 3
+
+
+class Team(Enum):
+    OFFENSE = 0
+    DEFENSE = 1
+
+
+@dataclass
+class PlayerState:
+    """
+    What changes about a player from tick to tick.
+
+    Note what is NOT here:
+    - "has the ball": that lives in BallState (one source of truth, so two
+      players can never both hold the ball because of a bug).
+    - What they can see or decide: that's observation and action, not state.
+    """
+    player_id: int          # 0-2 offense, 3-5 defense
+    team: Team
+    pos: np.ndarray         # (x, y) in feet
+    vel: np.ndarray         # (vx, vy) in feet/second. Without this, we'd know
+                            # where a player is but not where they'll be next tick.
+
+
+class BallMode(Enum):
+    HELD = "held"       # a player has it
+    PASS = "pass"       # in the air toward a teammate; can be intercepted
+    SHOT = "shot"       # in the air toward the hoop; ends in make or miss
+    LOOSE = "loose"     # nobody has it: after a deflection or a missed shot
+
+
+@dataclass
+class BallState:
+    """
+    The ball is in exactly one mode. Each mode needs different information,
+    so some fields are only meaningful in certain modes (noted below).
+
+    "Going through the hoop" is NOT a mode: it's an event that happens for
+    one instant and ends the possession. Events go in PossessionResult.
+    """
+    mode: BallMode
+    pos: np.ndarray                     # always meaningful
+    vel: np.ndarray                     # PASS, SHOT, LOOSE
+    holder: int | None = None           # HELD: which player
+    target: int | None = None           # PASS: intended receiver
+    shooter: int | None = None          # SHOT: who shot it (for 2 vs 3 points)
+
+
+@dataclass
+class PlayState:
+    """
+    Where the offense is in its plan. Without this, you couldn't pause
+    a play halfway through and resume it.
+    """
+    play_id: int            # which play was called
+    phase: int = 0          # which step of the play we're in
+    phase_time: float = 0.0 # seconds spent in the current phase
+
+
+@dataclass
+class DefenseState:
+    """
+    The defense's plan. The offensive play-caller never sees scheme_id
+    directly: it has to recognize the scheme from where defenders stand.
+    """
+    scheme_id: int
+    assignments: dict[int, int]   # defender id -> offensive player they guard
+
+
+class Outcome(Enum):
+    MADE_TWO = 2
+    MADE_THREE = 3
+    MISSED = 0
+    TURNOVER = -1        # interception or shot clock violation
+
+
+@dataclass
+class PossessionResult:
+    """Events that end a possession. Filled in when the possession ends."""
+    outcome: Outcome
+    points: int
+    shot_distance: float | None = None   # for comparing with NBA data later
+    ticks: int = 0
+
+
+@dataclass
+class GameState:
+    """
+    Everything about one possession at one instant.
+
+    The pause/resume test: if you saved this object and loaded it later,
+    would the rest of the possession play out exactly the same? Only if
+    the random number generator is saved too, which is why it's here.
+    """
+    players: list[PlayerState]
+    ball: BallState
+    play: PlayState
+    defense: DefenseState
+    shot_clock: float = SHOT_CLOCK_SECONDS
+    tick: int = 0
+    # CONCEPT: the RNG is part of the state. Shots go in "randomly," but the
+    # randomness comes from this generator. Same seed + same actions = same
+    # result, which is what makes experiments reproducible.
+    rng: np.random.Generator = field(default_factory=lambda: np.random.default_rng(0))
+    result: PossessionResult | None = None
+
+    @property
+    def done(self) -> bool:
+        return self.result is not None
+
+    def snapshot(self) -> GameState:
+        """A full copy, RNG included. Used to test pause/resume."""
+        return copy.deepcopy(self)
+
+
+def distance_to_hoop(pos: np.ndarray) -> float:
+    return float(np.linalg.norm(pos - HOOP))
+
+
+def is_three_pointer(pos: np.ndarray) -> bool:
+    """Corners use the straight 22 ft line; everywhere else uses the 23.75 ft arc."""
+    x, y = pos
+    in_corner = y <= 14.0  # the straight part of the line runs 14 ft up from the baseline
+    if in_corner:
+        return x <= CORNER_THREE_X or x >= COURT_WIDTH - CORNER_THREE_X
+    return distance_to_hoop(pos) >= THREE_POINT_RADIUS
