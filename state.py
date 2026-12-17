@@ -65,11 +65,20 @@ class PlayerState:
     # court again and picks a new target. This is the "reaction pause" and it's
     # part of the state: a paused sim must remember where each countdown was.
     decision_timer: int = 0
+    # Defenders only (Day 3): the tick of their most recent look at the court.
+    # A defender can only make a play on a pass after looking at the court
+    # at least once since it was thrown (option 2b, reaction time).
+    last_decision_tick: int = -1
+    # Offense only (Day 3): which way to go around a defender in the way.
+    # "inside" = the side toward the ball, "outside" = away from it,
+    # None = whichever side the geometry suggests. Plays will set this (Day 4),
+    # so the play-caller can LEARN which side works.
+    cut_side: str | None = None
 
 
 # ---------------------------------------------------------------------------
 # The ball. CONCEPT: a tagged union ("make invalid states unrepresentable").
-# The ball is exactly ONE of these four classes, and each class has only the
+# The ball is exactly ONE of these classes, and each class has only the
 # fields that mode needs. A "held ball with a pass target" can't even be
 # written, so that bug can't happen.
 #
@@ -85,30 +94,27 @@ class Held:
 
 @dataclass
 class Pass:
-    """In the air toward a teammate. Can be intercepted."""
+    """In the air toward a teammate. Can be intercepted or deflected."""
     passer: int
     target: int
     pos: np.ndarray
     vel: np.ndarray
-
-
-@dataclass
-class Shot:
-    """In the air toward the hoop. Ends in a make or a miss."""
-    shooter: int
-    released_from: np.ndarray   # decides 2 vs 3 points, and shot distance
-    pos: np.ndarray
-    vel: np.ndarray
+    thrown_tick: int = 0     # defenders must look at the court on or after this tick to react
 
 
 @dataclass
 class Loose:
-    """Nobody has it: after a deflection or a missed shot."""
+    """Nobody has it: after a defender deflects a pass. Slows down as it rolls."""
     pos: np.ndarray
     vel: np.ndarray
+    # The defender who tipped it has to react before touching it again
+    # (Day 3 decision): {player_id: first tick they're allowed to touch it}.
+    blocked_until: dict[int, int] = field(default_factory=dict)
 
 
-Ball = Held | Pass | Shot | Loose
+# There is no Shot mode in v1: a shot ends the possession the moment it's
+# released (Day 3: no rebounds), so the ball is never "in flight as a shot."
+Ball = Held | Pass | Loose
 
 
 @dataclass
@@ -133,17 +139,28 @@ class DefenseState:
 
 
 class Outcome(Enum):
-    MADE_TWO = 2
-    MADE_THREE = 3
-    MISSED = 0
-    TURNOVER = -1        # interception or shot clock violation
+    """Every way a possession can end (Day 3 transition table)."""
+    SHOT_MADE = "shot made"
+    SHOT_MISSED = "shot missed"              # a miss ends the possession (no rebounds in v1)
+    STEAL = "steal"                          # defender took it from the ball handler on contact
+    INTERCEPTION = "interception"            # defender caught a pass
+    RECOVERY = "loose ball recovered"        # defender got to a deflected ball first
+    PASS_OUT_OF_BOUNDS = "pass out of bounds"
+    DEAD_BALL = "deflected out of bounds"    # real rule: offense keeps it; v1: possession ends, 0 points
+    SHOT_CLOCK = "shot clock violation"
 
 
 @dataclass
 class PossessionResult:
-    """Events that end a possession. Filled in when the possession ends."""
+    """
+    How a possession ended. Two kinds of points (Day 3 decision):
+    - points: what actually happened (a random draw: 0, 2 or 3). Used to report results.
+    - expected_points: make probability x shot value. Used to train, because it
+      judges the decision, not the dice ("a good shot is good even if it misses").
+    """
     outcome: Outcome
-    points: int
+    points: int = 0
+    expected_points: float = 0.0
     shot_distance: float | None = None   # for comparing with NBA data later
     ticks: int = 0
 
@@ -168,6 +185,13 @@ class GameState:
     # result, which is what makes experiments reproducible.
     rng: np.random.Generator = field(default_factory=lambda: np.random.default_rng(0))
     result: PossessionResult | None = None
+    # Steals happen once per NEW contact (Day 3). This remembers which
+    # (ball handler, defender) pairs are currently touching, so staying in
+    # contact doesn't keep rolling for steals. It's state: a paused sim must
+    # remember who is already touching.
+    contacts: set[tuple[int, int]] = field(default_factory=set)
+    # A human-readable log of what happened, for debugging and demos.
+    events: list[str] = field(default_factory=list)
 
     @property
     def done(self) -> bool:
@@ -187,7 +211,7 @@ def ball_position(state: GameState) -> np.ndarray:
     match state.ball:
         case Held(holder=h):
             return state.players[h].pos
-        case Pass(pos=p) | Shot(pos=p) | Loose(pos=p):
+        case Pass(pos=p) | Loose(pos=p):
             return p
 
 
