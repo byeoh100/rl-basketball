@@ -60,6 +60,11 @@ class PlayerState:
     pos: np.ndarray         # (x, y) in feet
     vel: np.ndarray         # (vx, vy) in feet/second. Without this, we'd know
                             # where a player is but not where they'll be next tick.
+    target: np.ndarray | None = None   # the spot they're steering toward
+    # Defenders only (Day 2 decision): ticks left until this defender looks at the
+    # court again and picks a new target. This is the "reaction pause" and it's
+    # part of the state: a paused sim must remember where each countdown was.
+    decision_timer: int = 0
 
 
 # ---------------------------------------------------------------------------
