@@ -41,6 +41,23 @@ def test_collisions_leave_no_overlap():
     assert np.dot(b.vel - a.vel, np.array([1.0, 0])) >= 0   # no longer approaching
 
 
+def test_set_screener_does_not_move():
+    """A set player (nearly stopped) takes none of the push; the mover takes all of it."""
+    screener = player(0, (25, 25), vel=(0, 0))
+    defender = player(1, (26.5, 25), vel=(-15, 0))
+    resolve_collisions([screener, defender])
+    assert np.array_equal(screener.pos, np.array([25.0, 25.0]))
+    assert np.array_equal(screener.vel, np.zeros(2))
+    assert np.linalg.norm(defender.pos - screener.pos) >= 2 * PLAYER_RADIUS - 1e-9
+    assert defender.vel[0] >= 0        # stopped going into the screener
+
+
+def test_two_moving_players_split_the_push():
+    a, b = player(0, (25, 25), vel=(10, 0)), player(1, (26, 25), vel=(-10, 0))
+    resolve_collisions([a, b])
+    assert np.isclose(25 - a.pos[0], b.pos[0] - 26)   # each moved the same amount
+
+
 def test_same_start_same_result():
     """Determinism: the physics has no hidden randomness."""
     from demo_movement import run
