@@ -5,8 +5,9 @@ steals, shots, and every way a possession can end.
 Design decisions:
 - The ball is a state machine with three modes: Held, Pass, Loose.
       Held  -> Pass             holder passes (aimed where the receiver WILL be)
-      Held  -> [ends: shot]     holder shoots; a shot always ends the possession
-      Held  -> [ends: steal]    15% chance on each NEW contact with a defender
+      Held  -> [ends: shot]     holder shoots (see shot.py); a shot always ends the possession
+      Held  -> [ends: steal]    on each NEW contact with a defender: 15% if the ball
+                                handler initiated it, 5% if the defender did, blended
       Pass  -> Held             a teammate reaches it (not only the intended receiver)
       Pass  -> [ends: interception]
       Pass  -> Loose            deflected by a defender (who can't touch it again for 0.3 s)
@@ -26,14 +27,14 @@ Design decisions:
 - Contested catch: if a reacted defender can reach the spot where the ball is
   caught, he gets a ~55% chance to touch it there. Catching on the far side
   of your defender is risky; catching on the inside (ball side) is clean.
-- A shot records both sampled points and expected points.
+- Shots live in shot.py (Day 4).
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from physics import PLAYER_RADIUS, REACH, REACTION_TICKS, STEAL_CHANCE_PER_CONTACT
+from physics import PLAYER_RADIUS, REACH, REACTION_TICKS
 from state import (
     COURT_WIDTH, HALF_COURT_LENGTH, TICK_SECONDS, GameState, Held, Loose, Outcome,
     Pass, PossessionResult, Team, ball_position, distance_to_hoop, is_three_pointer,
@@ -50,6 +51,10 @@ CONTESTED_CATCH_EXPOSURE = 0.1  # seconds
 DEFLECT_SPEED_KEPT = 0.5        # a deflected ball keeps half its speed...
 DEFLECT_MAX_ANGLE = np.radians(60)   # ...and its direction is knocked off by up to 60 degrees
 LOOSE_BALL_FRICTION = 15.0      # ft/s^2: a rolling ball slows down and stops
+# Steals on contact (Day 4): blended by who initiated it. A ball handler
+# driving into a defender is easier to strip than one a defender steps into.
+STEAL_HANDLER_INITIATED = 0.15
+STEAL_DEFENDER_INITIATED = 0.05
 CONTACT_START = 2 * PLAYER_RADIUS + 0.05   # touching (bodies are kept 2.0 ft apart by collisions)
 CONTACT_END = 2.5               # hysteresis: contact only ends past this distance
 
@@ -127,6 +132,7 @@ def lead_point(passer_pos: np.ndarray, receiver_pos: np.ndarray, receiver_vel: n
 
 def throw_pass(state: GameState, receiver: int) -> None:
     assert isinstance(state.ball, Held), "only the ball handler can pass"
+    assert state.shot is None, "a shooter in his release is committed: no passing"
     passer = state.players[state.ball.holder]
     target = state.players[receiver]
     aim = lead_point(passer.pos, target.pos, target.vel)
@@ -137,21 +143,6 @@ def throw_pass(state: GameState, receiver: int) -> None:
                       thrown_tick=state.tick)
     state.contacts.clear()   # a new ball handler later means new contacts
     state.events.append(f"t={state.tick/10:.1f} pass {passer.player_id} -> {receiver}")
-
-
-def take_shot(state: GameState, make_probability: float) -> None:
-    """
-    End the possession with a shot. make_probability comes from the shot model
-    (Day 4). Records both what happened and what was expected to happen.
-    """
-    assert isinstance(state.ball, Held), "only the ball handler can shoot"
-    shooter = state.players[state.ball.holder]
-    value = 3 if is_three_pointer(shooter.pos) else 2
-    made = state.rng.random() < make_probability
-    end(state, Outcome.SHOT_MADE if made else Outcome.SHOT_MISSED,
-        points=value if made else 0,
-        expected_points=make_probability * value,
-        shot_distance=distance_to_hoop(shooter.pos))
 
 
 def end(state: GameState, outcome: Outcome, points: int = 0,
@@ -178,11 +169,27 @@ def ball_tick(state: GameState) -> None:
         end(state, Outcome.SHOT_CLOCK)
 
 
+def steal_chance(holder, defender) -> float:
+    """Blend the two steal rates by each player's share of the closing speed."""
+    toward_defender = defender.pos - holder.pos
+    dist = np.linalg.norm(toward_defender)
+    n = toward_defender / dist if dist > 1e-9 else np.array([1.0, 0.0])
+    holder_closing = max(0.0, float(np.dot(holder.vel, n)))      # handler moving toward defender
+    defender_closing = max(0.0, float(np.dot(defender.vel, -n)))  # defender moving toward handler
+    total = holder_closing + defender_closing
+    handler_share = 0.5 if total < 1e-9 else holder_closing / total
+    return handler_share * STEAL_HANDLER_INITIATED + (1 - handler_share) * STEAL_DEFENDER_INITIATED
+
+
 def check_steals(state: GameState) -> None:
     """
     Steals happen once per NEW contact. CONCEPT: hysteresis. Contact starts at
     2.05 ft but only ends past 2.5 ft, so jitter at the boundary can't create
     a "new" contact every tick.
+
+    The chance is blended by who initiated the contact: each player's share of
+    the closing speed (how fast he was moving toward the other).
+    Driver 70% of the closing speed -> 0.7 * 15% + 0.3 * 5% = 12%.
     """
     holder = state.players[state.ball.holder]
     for d in state.players:
@@ -192,8 +199,10 @@ def check_steals(state: GameState) -> None:
         dist = np.linalg.norm(d.pos - holder.pos)
         if pair not in state.contacts and dist <= CONTACT_START:
             state.contacts.add(pair)
-            state.events.append(f"t={state.tick/10:.1f} contact {holder.player_id} with {d.player_id}")
-            if state.rng.random() < STEAL_CHANCE_PER_CONTACT:
+            chance = steal_chance(holder, d)
+            state.events.append(f"t={state.tick/10:.1f} contact {holder.player_id} with {d.player_id} "
+                                f"({chance:.0%} steal chance)")
+            if state.rng.random() < chance:
                 end(state, Outcome.STEAL)
                 return
         elif pair in state.contacts and dist > CONTACT_END:

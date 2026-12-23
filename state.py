@@ -166,6 +166,19 @@ class PossessionResult:
 
 
 @dataclass
+class ShotWindup:
+    """
+    A shot in progress (Day 4): the shooter has started his release and is
+    committed. He can't pass or cancel, but he can still be stripped. The shot
+    is decided when the release ends, so a defender who closes out during the
+    release contests it.
+    """
+    shooter: int
+    release_tick: int          # the tick the ball leaves his hands
+    speed_at_start: float      # ft/s when he started the shot (the "set your feet" penalty)
+
+
+@dataclass
 class GameState:
     """
     Everything about one possession at one instant.
@@ -185,6 +198,7 @@ class GameState:
     # result, which is what makes experiments reproducible.
     rng: np.random.Generator = field(default_factory=lambda: np.random.default_rng(0))
     result: PossessionResult | None = None
+    shot: ShotWindup | None = None     # set while a shot is being released
     # Steals happen once per NEW contact (Day 3). This remembers which
     # (ball handler, defender) pairs are currently touching, so staying in
     # contact doesn't keep rolling for steals. It's state: a paused sim must

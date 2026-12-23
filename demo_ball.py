@@ -15,12 +15,12 @@ from collections import Counter
 
 import numpy as np
 
-from ball import take_shot, throw_pass
+from ball import throw_pass
+from shot import start_shot
 from physics import stagger_reactions
 from sim import tick
 from state import DefenseState, GameState, Held, PlayState, PlayerState, Team, ball_position
 
-PLACEHOLDER_MAKE_PROB = 0.55   # the real shot model is Day 4
 
 
 def starting_state(seed: int) -> GameState:
@@ -52,8 +52,8 @@ def offense_script(state: GameState, receiver: int, cut_side: str | None = None)
         state.players[2].target = np.array([46.0, 5.0])   # drift to the corner
     if t == 0.8 and isinstance(state.ball, Held) and state.ball.holder == 0:
         throw_pass(state, receiver=receiver)
-    if t >= 2.0 and isinstance(state.ball, Held):
-        take_shot(state, PLACEHOLDER_MAKE_PROB)
+    if t >= 2.0 and isinstance(state.ball, Held) and state.shot is None:
+        start_shot(state)
 
 
 def run(seed: int, receiver: int = 1, cut_side: str | None = None):

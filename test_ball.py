@@ -3,8 +3,9 @@ Tests for the Day 3 ball rules. Run:  pytest   (or: python test_ball.py)
 """
 import numpy as np
 
-from ball import (CONTACT_END, PASS_SPEED, ball_tick, contested_catch, lead_point,
-                  point_segment_distance, take_shot, throw_pass, update_pass)
+from ball import (CONTACT_END, PASS_SPEED, STEAL_DEFENDER_INITIATED, STEAL_HANDLER_INITIATED,
+                  ball_tick, contested_catch, lead_point, point_segment_distance, steal_chance,
+                  throw_pass, update_pass)
 from state import (DefenseState, GameState, Held, Loose, Outcome, Pass, PlayState,
                    PlayerState, Team)
 
@@ -157,11 +158,15 @@ def test_contact_ends_only_past_the_margin():
     assert (0, 3) not in s.contacts
 
 
-def test_shot_records_expected_and_sampled_points():
-    s = make_state({0: (25, 30), 1: (10, 20), 2: (40, 20), **FAR})   # top of the key, 24.75 ft: a three
-    take_shot(s, make_probability=0.4)
-    assert np.isclose(s.result.expected_points, 1.2)
-    assert s.result.points in (0, 3)
+def test_steal_chance_blends_by_who_initiated():
+    s = make_state({0: (25, 30), 1: (10, 20), 2: (40, 20), 3: (25, 28), 4: (48, 45), 5: (2, 45)})
+    handler, defender = s.players[0], s.players[3]
+    handler.vel, defender.vel = np.array([0.0, -10.0]), np.zeros(2)     # driver runs into him
+    assert np.isclose(steal_chance(handler, defender), STEAL_HANDLER_INITIATED)
+    handler.vel, defender.vel = np.zeros(2), np.array([0.0, 10.0])      # defender steps into him
+    assert np.isclose(steal_chance(handler, defender), STEAL_DEFENDER_INITIATED)
+    handler.vel, defender.vel = np.array([0.0, -7.0]), np.array([0.0, 3.0])   # 70/30
+    assert np.isclose(steal_chance(handler, defender), 0.7 * 0.15 + 0.3 * 0.05)
 
 
 def test_shot_clock_violation():

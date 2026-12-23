@@ -44,7 +44,6 @@ SET_SPEED = 2.0           # ft/s: slower than this counts as "set" and can't be 
 REACH = 3.0              # ft: catching/steal reach (used by the ball module)
 REACTION_TICKS = 3        # 0.3 s: how often a defender re-reads the court
 GUARD_DISTANCE = 4.0      # ft: how far a defender stays off their player, toward the hoop
-STEAL_CHANCE_PER_CONTACT = 0.15   # used by the ball module
 
 
 def clamp_length(v: np.ndarray, max_len: float) -> np.ndarray:
