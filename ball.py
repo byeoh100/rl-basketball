@@ -36,8 +36,9 @@ import numpy as np
 
 from physics import PLAYER_RADIUS, REACH, REACTION_TICKS
 from state import (
-    COURT_WIDTH, HALF_COURT_LENGTH, TICK_SECONDS, GameState, Held, Loose, Outcome,
-    Pass, PossessionResult, Team, ball_position, distance_to_hoop, is_three_pointer,
+    ARM_REACH, COURT_WIDTH, CROSSOVER_TICKS, HALF_COURT_LENGTH, TICK_SECONDS, GameState, Held,
+    Loose, Outcome, Pass, PossessionResult, Team, ball_position, distance_to_hoop,
+    held_ball_position, is_three_pointer, shoulders, side_vector,
 )
 
 PASS_SPEED = 40.0               # ft/s
@@ -51,12 +52,13 @@ CONTESTED_CATCH_EXPOSURE = 0.1  # seconds
 DEFLECT_SPEED_KEPT = 0.5        # a deflected ball keeps half its speed...
 DEFLECT_MAX_ANGLE = np.radians(60)   # ...and its direction is knocked off by up to 60 degrees
 LOOSE_BALL_FRICTION = 15.0      # ft/s^2: a rolling ball slows down and stops
-# Steals on contact (Day 4): blended by who initiated it. A ball handler
-# driving into a defender is easier to strip than one a defender steps into.
-STEAL_HANDLER_INITIATED = 0.15
-STEAL_DEFENDER_INITIATED = 0.05
-CONTACT_START = 2 * PLAYER_RADIUS + 0.05   # touching (bodies are kept 2.0 ft apart by collisions)
-CONTACT_END = 2.5               # hysteresis: contact only ends past this distance
+# Steals (Day 5): a defender's HAND has to get to the BALL. Hazard rate: the
+# closer his nearest hand can get to the ball, the higher the chance per
+# second, from 0 at full arm's length up to STEAL_HAZARD_MAX with the ball
+# right at his shoulder. Body contact only blocks; it no longer steals.
+STEAL_HAZARD_MAX = 3.5          # steals per second at point-blank range: tuned so strips are ~4% of possessions
+STEAL_CURVE = 2                 # rate ~ (1 - reach/ARM_REACH)^STEAL_CURVE: low at arm's length, steep up close
+CROSSOVER_TRIGGER = 1.0         # ft: switch hands once the defender is this far over on the ball side
 
 
 # ---------------------------------------------------------------------------
@@ -147,13 +149,13 @@ def throw_pass(state: GameState, receiver: int) -> None:
     assert state.shot is None, "a shooter in his release is committed: no passing"
     passer = state.players[state.ball.holder]
     target = state.players[receiver]
+    release = held_ball_position(state, passer)        # the ball leaves from his hand
     aim = pass_aim(passer, target)
     direction = aim - passer.pos
     direction /= np.linalg.norm(direction)
     state.ball = Pass(passer=passer.player_id, target=receiver,
-                      pos=passer.pos.copy(), vel=direction * PASS_SPEED,
+                      pos=release.copy(), vel=direction * PASS_SPEED,
                       thrown_tick=state.tick)
-    state.contacts.clear()   # a new ball handler later means new contacts
     state.events.append(f"t={state.tick/10:.1f} pass {passer.player_id} -> {receiver}")
 
 
@@ -182,44 +184,69 @@ def ball_tick(state: GameState) -> None:
         end(state, Outcome.SHOT_CLOCK)
 
 
-def steal_chance(holder, defender) -> float:
-    """Blend the two steal rates by each player's share of the closing speed."""
-    toward_defender = defender.pos - holder.pos
-    dist = np.linalg.norm(toward_defender)
-    n = toward_defender / dist if dist > 1e-9 else np.array([1.0, 0.0])
-    holder_closing = max(0.0, float(np.dot(holder.vel, n)))      # handler moving toward defender
-    defender_closing = max(0.0, float(np.dot(defender.vel, -n)))  # defender moving toward handler
-    total = holder_closing + defender_closing
-    handler_share = 0.5 if total < 1e-9 else holder_closing / total
-    return handler_share * STEAL_HANDLER_INITIATED + (1 - handler_share) * STEAL_DEFENDER_INITIATED
+def hand_to_ball(defender, ball: np.ndarray) -> float:
+    """How far the defender's nearest HAND would have to reach to touch the ball."""
+    return min(float(np.linalg.norm(s - ball)) for s in shoulders(defender))
 
 
 def check_steals(state: GameState) -> None:
     """
-    Steals happen once per NEW contact. CONCEPT: hysteresis. Contact starts at
-    2.05 ft but only ends past 2.5 ft, so jitter at the boundary can't create
-    a "new" contact every tick.
-
-    The chance is blended by who initiated the contact: each player's share of
-    the closing speed (how fast he was moving toward the other).
-    Driver 70% of the closing speed -> 0.7 * 15% + 0.3 * 5% = 12%.
+    CONCEPT: hazard rate again. Each tick, every defender whose hand can reach
+    the ball gets a steal chance of 1 - exp(-lambda * dt), with lambda growing
+    as the ball gets closer to his shoulder. A ball handler who keeps his body
+    between the ball and the defender keeps the ball out of reach.
     """
-    holder = state.players[state.ball.holder]
+    if state.shot is not None:
+        return          # the ball is going up in the shot: out of reach (blocks would be their own feature)
+    ball = ball_position(state)
     for d in state.players:
         if d.team is not Team.DEFENSE:
             continue
-        pair = (holder.player_id, d.player_id)
-        dist = np.linalg.norm(d.pos - holder.pos)
-        if pair not in state.contacts and dist <= CONTACT_START:
-            state.contacts.add(pair)
-            chance = steal_chance(holder, d)
-            state.events.append(f"t={state.tick/10:.1f} contact {holder.player_id} with {d.player_id} "
-                                f"({chance:.0%} steal chance)")
-            if state.rng.random() < chance:
-                end(state, Outcome.STEAL)
-                return
-        elif pair in state.contacts and dist > CONTACT_END:
-            state.contacts.discard(pair)
+        reach = hand_to_ball(d, ball)
+        if reach >= ARM_REACH:
+            continue
+        rate = STEAL_HAZARD_MAX * (1 - reach / ARM_REACH) ** STEAL_CURVE
+        if state.rng.random() < 1 - np.exp(-rate * TICK_SECONDS):
+            state.events.append(f"t={state.tick/10:.1f} {d.player_id} strips the ball ({reach:.1f} ft reach)")
+            end(state, Outcome.STEAL)
+            return
+
+
+def update_dribble(state: GameState) -> None:
+    """
+    The ball handler's reflex (Day 5): keep the ball in the hand AWAY from his
+    defender. When the defender gets over to the ball side, he crosses over:
+    0.3 s with the ball moving across the front of his body (exposed).
+    """
+    if not isinstance(state.ball, Held) or state.shot is not None:
+        return
+    h = state.players[state.ball.holder]
+    if state.tick < h.crossover_until:
+        return
+    defenders = [p for p in state.players if p.team is Team.DEFENSE]
+    if not defenders:
+        return
+    d = min(defenders, key=lambda p: np.linalg.norm(p.pos - h.pos))
+    lateral = float(np.dot(d.pos - h.pos, side_vector(h)))     # + = defender on his right
+    ball_side = 1.0 if h.ball_hand == "right" else -1.0
+    if lateral * ball_side > CROSSOVER_TRIGGER:                 # defender is on the ball side
+        h.ball_hand = "left" if h.ball_hand == "right" else "right"
+        h.crossover_until = state.tick + CROSSOVER_TICKS
+        state.events.append(f"t={state.tick/10:.1f} {h.player_id} crosses over to his {h.ball_hand}")
+
+
+def reach_exposure(p, start: np.ndarray, end_pos: np.ndarray) -> tuple[float, float] | None:
+    """
+    The part of the ball's path this tick within reach of either of p's hands
+    (a circle of ARM_REACH around each shoulder). Returns (t_enter, t_exit) of
+    the longer exposure, or None.
+    """
+    best = None
+    for s in shoulders(p):
+        inside = time_inside_circle(s, ARM_REACH, start, end_pos)
+        if inside is not None and (best is None or inside[1] - inside[0] > best[1] - best[0]):
+            best = inside
+    return best
 
 
 def update_pass(state: GameState) -> None:
@@ -245,7 +272,7 @@ def update_pass(state: GameState) -> None:
     for p in state.players:
         if p.player_id == ball.passer:
             continue
-        inside = time_inside_circle(p.pos, REACH, start, end_pos)
+        inside = reach_exposure(p, start, end_pos)   # within reach of one of his hands
         if inside is not None:
             reached.append((inside[0], inside, p))   # ordered by when the ball entered his reach
     reached.sort(key=lambda r: r[0])
@@ -296,7 +323,7 @@ def contested_catch(state: GameState, ball: Pass, catch_point: np.ndarray) -> bo
     for d in state.players:
         if d.team is not Team.DEFENSE or d.last_decision_tick < ball.thrown_tick:
             continue
-        if np.linalg.norm(d.pos - catch_point) > REACH:
+        if hand_to_ball(d, catch_point) > ARM_REACH:
             continue
         state.events.append(f"t={state.tick/10:.1f} catch contested by {d.player_id}")
         if state.rng.random() < 1 - np.exp(-TOUCH_HAZARD * CONTESTED_CATCH_EXPOSURE):
@@ -335,9 +362,10 @@ def update_loose(state: GameState) -> None:
     for p in state.players:
         if state.tick < ball.blocked_until.get(p.player_id, -1):
             continue                     # still reacting to his own tip
-        dist, t = point_segment_distance(p.pos, start, end_pos)
-        if dist <= REACH:
-            reached.append((t, dist, p))
+        inside = reach_exposure(p, start, end_pos)
+        if inside is not None:
+            dist, _ = point_segment_distance(p.pos, start, end_pos)
+            reached.append((inside[0], dist, p))
     if reached:
         _, _, p = min(reached, key=lambda r: (r[0], r[1]))
         if p.team is Team.OFFENSE:

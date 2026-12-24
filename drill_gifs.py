@@ -5,136 +5,167 @@ Run:  python drill_gifs.py   (writes drill_*.gif)
 import numpy as np
 
 import drills
-from ball import throw_pass
+from ball import check_steals, hand_to_ball, throw_pass, update_dribble
 from physics import integrate
 from sim import tick
-from state import HOOP, Team, ball_position
+from render import Poser, animate
+from state import HOOP, Held, Loose, Team, ball_position
 
 
-def draw(frames, teams, path, title, lane_drill=False, trails=()):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.animation import FuncAnimation, PillowWriter
-    from matplotlib.patches import Arc, Circle, Rectangle
-
-    fig, ax = plt.subplots(figsize=(5.0, 4.8))
-    ax.set_aspect("equal"); ax.axis("off"); ax.set_title(title, fontsize=9)
-    if lane_drill:
-        ax.set_xlim(-6, 22); ax.set_ylim(-23, 4)
-        ax.add_patch(Rectangle((0, -19), 16, 19, fill=False, color="0.6", lw=1))
-        for c in [(0, -19), (16, -19), (16, 0), (0, 0)]:
-            ax.plot(*c, marker="^", color="#BA7517", ms=7)
-    else:
-        ax.set_xlim(0, 50); ax.set_ylim(0, 47)
-        ax.plot([0, 50, 50, 0, 0], [0, 0, 47, 47, 0], color="0.6", lw=1)
-        ax.plot([3, 3], [0, 14.2], color="0.6", lw=1); ax.plot([47, 47], [0, 14.2], color="0.6", lw=1)
-        ax.add_patch(Arc((25, 5.25), 47.5, 47.5, theta1=22, theta2=158, color="0.6", lw=1))
-        ax.add_patch(Circle((25, 5.25), 0.75, fill=False, color="#D85A30", lw=1.5))
-    colors = ["#7F77DD" if t is Team.OFFENSE else "#D85A30" for t in teams]
-    dots = [Circle((0, 0), 1.0, color=c, zorder=3) for c in colors]
-    for d in dots:
-        ax.add_patch(d)
-    labels = [ax.text(0, 0, str(i), ha="center", va="center", color="white", fontsize=6, zorder=4)
-              for i in range(len(teams))]
-    trail_lines = {i: ax.plot([], [], color=colors[i], lw=1, alpha=0.5)[0] for i in trails}
-    ball = Circle((0, 0), 0.6, color="#EF9F27", zorder=5, visible=False)
-    ax.add_patch(ball)
-    info = ax.text(0.02, 0.97, "", fontsize=8, transform=ax.transAxes, va="top")
-
-    def update(k):
-        pos, bpos, text = frames[k]
-        for i, d in enumerate(dots):
-            d.center = pos[i]; labels[i].set_position(pos[i])
-        for i, line in trail_lines.items():
-            line.set_data([f[0][i][0] for f in frames[:k + 1]], [f[0][i][1] for f in frames[:k + 1]])
-        if bpos is not None:
-            ball.set_visible(True); ball.center = bpos
-        info.set_text(f"t = {(k + 1) * 0.1:.1f} s   {text}")
-        return dots + labels + list(trail_lines.values()) + [ball, info]
-
-    FuncAnimation(fig, update, frames=len(frames), interval=100).save(path, writer=PillowWriter(fps=10))
-    plt.close(fig)
+def lane_court(ax):
+    from matplotlib.patches import Rectangle
+    ax.set_xlim(-6, 22); ax.set_ylim(-23, 4)
+    ax.add_patch(Rectangle((0, -19), 16, 19, fill=False, color="0.6", lw=1))
+    for c in [(0, -19), (16, -19), (16, 0), (0, 0)]:
+        ax.plot(*c, marker="^", color="#BA7517", ms=7)
 
 
-def record(s, steps, before_tick=None):
-    frames = []
+def record(s, steps, before_tick=None, label=lambda s: ""):
+    """Tick the sim and pose every frame (bodies, arms, ball)."""
+    poser, frames = Poser(), []
     for k in range(steps):
         if before_tick:
             before_tick(s, k)
         if s.done:
             break
         tick(s)
-        frames.append((np.array([p.pos for p in s.players]), ball_position(s).copy(),
-                       f"speed of 1: {np.linalg.norm(s.players[1].vel):.1f} ft/s" if len(s.players) > 1 else ""))
+        frames.append(poser(s.players, s, label(s)))
     return frames
+
+
+def teams_of(s):
+    return [p.team for p in s.players]
 
 
 def lane_agility_gif():
     w, h = 16.0, 19.0
     cones = [(0, -h), (w, -h), (w, 0), (0, 0), (w, 0), (w, -h), (0, -h), (0, 0)]
     moves = ["sprint", "slide", "backpedal", "slide", "slide", "sprint", "slide", "backpedal"]
-    p, frames, t = drills.solo((0, 0), facing=(0, -1)), [], 0.0
+    p, frames, t, poser = drills.solo((0, 0), facing=(0, -1)), [], 0.0, Poser()
     for cone, move in zip(cones, moves):
         p.target = np.array(cone, float)
         while np.linalg.norm(p.pos - p.target) > 0.5:
             integrate(p); t += 0.1
-            frames.append((np.array([p.pos]), None, f"{move}, {np.linalg.norm(p.vel):.1f} ft/s"))
-    draw(frames, [Team.OFFENSE], "drill_lane_agility.gif", f"Lane agility: {t:.1f} s (NBA combine: 11.0-11.5 s)",
-         lane_drill=True, trails=[0])
+            frames.append(poser([p], None, f"{move}, {np.linalg.norm(p.vel):.1f} ft/s"))
+    animate(frames, [Team.OFFENSE], "drill_lane_agility.gif", f"Lane agility: {t:.1f} s (NBA combine: 11.0-11.5 s)",
+            court=lane_court, trails=[0], figsize=(5.0, 4.8))
 
 
 def slide_gif():
     s = drills.mini_game({0: (25, 30)}, {5: ((25, 27), 0)}, holder=0, scheme=0)
     def move(s, k):
         s.players[0].target = np.array([15.0 if (k // 15) % 2 == 0 else 35.0, 30.0])
-    frames = record(s, 60, move)
-    frames = [(f[0], f[1], f"sideways gap {abs(f[0][1][0] - f[0][0][0]):.1f} ft") for f in frames]
-    draw(frames, [Team.OFFENSE, Team.DEFENSE], "drill_defensive_slide.gif",
-         "Defensive slide: ball handler 0 goes side to side, defender 1 mirrors", trails=[1])
+    frames = record(s, 60, move, lambda s: f"sideways gap {abs(s.players[1].pos[0] - s.players[0].pos[0]):.1f} ft")
+    animate(frames, teams_of(s), "drill_defensive_slide.gif",
+            "Defensive slide: ball handler 0 goes side to side, defender 1 mirrors", trails=[1])
 
 
 def closeout_gif():
     s = drills.mini_game({0: (25, 31), 1: (7, 22)}, {5: ((19, 12), 1)}, holder=0)
     throw_pass(s, 1)
-    frames = []
-    for k in range(20):
-        tick(s)
-        gap = np.linalg.norm(s.players[2].pos - s.players[1].pos)
-        frames.append((np.array([p.pos for p in s.players]), ball_position(s).copy(), f"defender gap {gap:.1f} ft"))
-    draw(frames, [Team.OFFENSE, Team.OFFENSE, Team.DEFENSE], "drill_closeout.gif",
-         "Closeout: defender 2 runs from the paint as the pass goes to 1", trails=[2])
+    frames = record(s, 20, label=lambda s: f"defender gap {np.linalg.norm(s.players[2].pos - s.players[1].pos):.1f} ft")
+    animate(frames, teams_of(s), "drill_closeout.gif",
+            "Closeout: defender 2 runs from the paint as the pass goes to 1", trails=[2])
 
 
 def screen_gif(scheme, name):
     s = drills.mini_game({0: (25, 31), 1: (22.4, 28.0)}, {5: ((25, 28), 0), 6: ((23, 24), 1)}, holder=0, scheme=scheme)
-    frames = []
-    for k in range(18):
+    def move(s, k):
         s.players[0].target = np.array([15.0, 20.0])
         s.players[1].target = s.players[1].pos.copy()
-        tick(s)
-        gap = np.linalg.norm(s.players[2].pos - s.players[0].pos)
-        frames.append((np.array([p.pos for p in s.players]), ball_position(s).copy(), f"defender 2's gap {gap:.1f} ft"))
-    draw(frames, [Team.OFFENSE, Team.OFFENSE, Team.DEFENSE, Team.DEFENSE], f"drill_screen_{name}.gif",
-         f"Screen, defender 2 goes {name}: handler 0 comes off screener 1", trails=[0, 2])
+    frames = record(s, 18, move, lambda s: f"defender 2's gap {np.linalg.norm(s.players[2].pos - s.players[0].pos):.1f} ft")
+    animate(frames, teams_of(s), f"drill_screen_{name}.gif",
+            f"Screen, defender 2 goes {name}: handler 0 comes off screener 1", trails=[0, 2])
 
 
 def drive_gif():
     start = HOOP + 26 * np.array([np.sin(np.radians(-20)), np.cos(np.radians(-20))])
     s = drills.mini_game({0: tuple(start)}, {5: (tuple(start + (HOOP - start) / 26 * 3.5), 0)}, holder=0)
-    frames = []
-    for k in range(30):
+    def move(s, k):
         s.players[0].target = HOOP + np.array([0.0, 1.5])
-        tick(s)
-        frames.append((np.array([p.pos for p in s.players]), ball_position(s).copy(),
-                       f"handler {np.linalg.norm(s.players[0].vel):.1f} ft/s, defender {np.linalg.norm(s.players[1].vel):.1f} ft/s"))
-        if np.linalg.norm(s.players[0].pos - HOOP) < 5:
+    poser, frames = Poser(), []
+    for k in range(30):
+        move(s, k)
+        if s.done or np.linalg.norm(s.players[0].pos - HOOP) < 5:
             break
-    draw(frames, [Team.OFFENSE, Team.DEFENSE], "drill_drive.gif",
-         "Straight-line drive: defender 1 backpedals and stays in front", trails=[0, 1])
+        tick(s)
+        frames.append(poser(s.players, s, f"handler {np.linalg.norm(s.players[0].vel):.1f} ft/s, "
+                                          f"defender {np.linalg.norm(s.players[1].vel):.1f} ft/s, ball in {s.players[0].ball_hand} hand"))
+    end = "stripped by 1" if s.done else "reached the paint"
+    animate(frames, teams_of(s), "drill_drive.gif",
+            f"Straight-line drive into defender 1 (no dribble moves yet): {end}", trails=[0, 1])
+
+
+# ---------------------------------------------------------------------------
+# Ball handling (Day 5): close-ups at half speed so the hands are visible
+# ---------------------------------------------------------------------------
+
+def protection_gif():
+    """Handler goes side to side against tight man; the reflex keeps the ball away from the defender."""
+    s = drills.mini_game({0: (25, 30)}, {5: ((25, 27), 0)}, holder=0, scheme=0, seed=3)
+    def move(s, k):
+        s.players[0].target = np.array([15.0 if (k // 15) % 2 == 0 else 35.0, 30.0])
+    def label(s):
+        h, d = s.players
+        x = " CROSSOVER" if s.tick < h.crossover_until else ""
+        return f"ball in {h.ball_hand} hand{x}, defender's reach to ball {hand_to_ball(d, ball_position(s)):.1f} ft"
+    frames = record(s, 45, move, label)
+    animate(frames, teams_of(s), "drill_ball_protection.gif",
+            "Ball protection: ball stays in the hand away from defender 1", trails=[0],
+            fps=5, zoom=(10, 40, 18, 40))
+
+
+def crossover_gif(gap, name, seed_wanted_stripped):
+    """The reflex crossover, with space vs in the defender's face (nobody moves; only the ball does)."""
+    for seed in range(200):
+        s = drills.protect_setup((25 - gap * 0.55, 30 - gap * 0.835), "right", seed)
+        poser, frames = Poser(), []
+        frames.append(poser(s.players, s, "ball in right hand, defender on that side"))
+        update_dribble(s)
+        for _ in range(5):
+            frames.append(poser(s.players, s, f"crossover -> left hand, reach {hand_to_ball(s.players[1], ball_position(s)):.1f} ft"))
+            check_steals(s)
+            if s.done:
+                frames += [poser(s.players, s, "STRIPPED by his hand")] * 3
+                break
+            s.tick += 1
+        if s.done == seed_wanted_stripped:
+            break
+    frames += [frames[-1]] * 3
+    animate(frames, teams_of(s), f"drill_crossover_{name}.gif",
+            f"Crossover {name.replace('_', ' ')} ({gap} ft): {'stripped' if s.done else 'safe'}",
+            fps=4, zoom=(15, 35, 20, 38))
+
+
+def pass_by_defender_gif():
+    """A pass 1.3 ft from a defender's line: his hand gets a piece of it."""
+    from ball import ball_tick
+    for seed in range(100):
+        s = drills.mini_game({0: (25, 30), 1: (5, 30)}, {5: ((15, 40), 1)}, holder=0, seed=seed)
+        s.players[0].facing = np.array([-1.0, 0.0]); s.players[0].ball_hand = "left"
+        y = ball_position(s)[1]
+        s.players[1].pos[1] = y; s.players[1].facing = np.array([1.0, 0.0])
+        d = s.players[2]; d.pos = np.array([15.0, y + 1.3]); d.facing = np.array([0.0, -1.0]); d.last_decision_tick = 0
+        poser, frames = Poser(), []
+        frames.append(poser(s.players, s, "pass thrown"))
+        throw_pass(s, 1)
+        for _ in range(8):
+            ball_tick(s); s.tick += 1
+            frames.append(poser(s.players, s, type(s.ball).__name__ if not s.done else s.result.outcome.value))
+            if s.done or isinstance(s.ball, Held):
+                break
+        if isinstance(s.ball, Loose):
+            break
+    frames += [frames[-1]] * 4
+    animate(frames, teams_of(s), "drill_pass_deflection.gif",
+            f"Pass 1.3 ft from defender 2's line: tipped by his hand, {s.result.outcome.value if s.done else 'still loose'}",
+            fps=5, zoom=(2, 28, 20, 40))
 
 
 if __name__ == "__main__":
     lane_agility_gif(); slide_gif(); closeout_gif(); screen_gif(0, "over"); screen_gif(1, "under"); drive_gif()
+    protection_gif(); crossover_gif(5.5, "with_space", False); crossover_gif(2.4, "in_his_face", True)
+    pass_by_defender_gif()
     print("saved drill_lane_agility.gif, drill_defensive_slide.gif, drill_closeout.gif, "
-          "drill_screen_over.gif, drill_screen_under.gif, drill_drive.gif")
+          "drill_screen_over.gif, drill_screen_under.gif, drill_drive.gif,\n      drill_ball_protection.gif, "
+          "drill_crossover_with_space.gif, drill_crossover_in_his_face.gif, drill_pass_deflection.gif")

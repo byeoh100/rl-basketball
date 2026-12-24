@@ -347,9 +347,9 @@ assert [p.name for p in PLAYS] == PLAY_NAMES
 def play_possession(play_id: int, seed: int, scheme_id: int | None = None, record: bool = False):
     """Run one full possession. Returns the final state (and frames if record=True)."""
     from sim import tick
-    from state import ball_position
+    from render import Poser
     state = new_possession(play_id, seed, scheme_id)
-    frames = []
+    frames, poser = [], Poser()
     while not state.done:
         run_play(state)
         if state.done:
@@ -357,5 +357,5 @@ def play_possession(play_id: int, seed: int, scheme_id: int | None = None, recor
         tick(state)
         if record:
             label = "shooting" if state.shot is not None else type(state.ball).__name__
-            frames.append((np.array([p.pos for p in state.players]), ball_position(state).copy(), label))
+            frames.append(poser(state.players, state, f"ball: {label}"))
     return (state, frames) if record else state

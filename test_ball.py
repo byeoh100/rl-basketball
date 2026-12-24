@@ -3,9 +3,8 @@ Tests for the Day 3 ball rules. Run:  pytest   (or: python test_ball.py)
 """
 import numpy as np
 
-from ball import (CONTACT_END, PASS_SPEED, STEAL_DEFENDER_INITIATED, STEAL_HANDLER_INITIATED,
-                  ball_tick, contested_catch, lead_point, point_segment_distance, steal_chance,
-                  throw_pass, update_pass)
+from ball import (PASS_SPEED, ball_tick, check_steals, contested_catch, hand_to_ball, lead_point,
+                  point_segment_distance, throw_pass, update_dribble, update_pass)
 from state import (DefenseState, GameState, Held, Loose, Outcome, Pass, PlayState,
                    PlayerState, Team)
 
@@ -55,9 +54,17 @@ def test_pass_into_defender_body_is_always_intercepted():
         assert s.result.outcome is Outcome.INTERCEPTION
 
 
-def run_reach_pass(seed, reacted=True, off_line=2.5):
-    """Defender off_line ft from the passing line: inside reach, outside the body."""
-    s = make_state({0: (25, 30), 1: (5, 30), 2: (40, 10), 3: (15, 30 + off_line), 4: (48, 45), 5: (25, 45)}, seed)
+def run_reach_pass(seed, reacted=True, off_line=1.8):
+    """
+    Defender off_line ft from the passing line: inside his hands' reach (2.5 ft
+    from a shoulder), outside his body. The pass leaves from the passer's hand,
+    so the line is measured from there.
+    """
+    from state import held_ball_position
+    s = make_state({0: (25, 30), 1: (5, 30), 2: (40, 10), 3: (15, 40), 4: (48, 45), 5: (25, 45)}, seed)
+    line_y = held_ball_position(s, s.players[0])[1]
+    s.players[1].pos[1] = line_y
+    s.players[3].pos[1] = line_y + off_line
     if reacted:
         s.players[3].last_decision_tick = 0     # looked at the court right as the pass was thrown
     throw_pass(s, 1)
@@ -70,27 +77,23 @@ def run_reach_pass(seed, reacted=True, off_line=2.5):
     return "deflect" if isinstance(s.ball, Loose) else "through"
 
 
-def expected_touch(off_line):
-    chord = 2 * np.sqrt(3.0 ** 2 - off_line ** 2)          # feet of path inside his 3 ft reach
-    return 1 - np.exp(-8.0 * chord / PASS_SPEED)            # hazard rate over the time spent there
+def touched(off_line, n=1500):
+    res = [run_reach_pass(seed, off_line=off_line) for seed in range(n)]
+    return 1 - res.count("through") / len(res), res
 
 
-def test_touch_chance_follows_the_hazard_rate():
-    """At 2.5 ft off the line: ~49% touched, split 25/75 into interceptions/deflections."""
-    outcomes = [run_reach_pass(seed) for seed in range(4000)]
-    n, p = len(outcomes), expected_touch(2.5)
-    assert abs(outcomes.count("intercept") / n - 0.25 * p) < 0.025
-    assert abs(outcomes.count("deflect") / n - 0.75 * p) < 0.03
-    assert abs(outcomes.count("through") / n - (1 - p)) < 0.03
+def test_touches_split_about_25_75_into_interceptions_and_deflections():
+    _, res = touched(1.8, 3000)
+    touches = res.count("intercept") + res.count("deflect")
+    assert touches > 300
+    assert 0.20 < res.count("intercept") / touches < 0.30
 
 
 def test_pass_across_the_front_is_riskier_than_the_edge():
-    def touched(off_line):
-        res = [run_reach_pass(seed, off_line=off_line) for seed in range(1500)]
-        return 1 - res.count("through") / len(res)
-    front, edge = touched(1.2), touched(2.8)
-    assert front > edge + 0.25
-    assert abs(front - expected_touch(1.2)) < 0.04 and abs(edge - expected_touch(2.8)) < 0.04
+    """Hazard rate: more time within a defender's hands = more touches."""
+    front, _ = touched(1.3)
+    edge, _ = touched(3.0)
+    assert front > edge + 0.2
 
 
 def test_defender_who_has_not_reacted_cannot_touch_it():
@@ -133,40 +136,59 @@ def test_unreacted_defender_cannot_contest_the_catch():
     assert {contest(seed, (13.0, 32.0), reacted=False) for seed in range(200)} == {"clean"}
 
 
-def test_steal_rolls_once_per_contact():
-    """Standing in contact for many ticks rolls for a steal only once."""
-    rolls = 0
-    for seed in range(300):
-        s = make_state({0: (25, 30), 1: (10, 20), 2: (40, 20), 3: (25, 28), 4: (48, 45), 5: (2, 45)}, seed)
-        for _ in range(30):
-            ball_tick(s)
+def steal_setup(defender_spot, ball_hand, seed=0):
+    """Handler at (25, 30) facing the hoop (down); one defender."""
+    s = make_state({0: (25, 30), 1: (10, 20), 2: (40, 20), 3: defender_spot, 4: (48, 45), 5: (2, 45)}, seed)
+    h = s.players[0]
+    h.facing = np.array([0.0, -1.0])
+    h.ball_hand = ball_hand
+    s.players[3].facing = np.array([0.0, 1.0])
+    return s
+
+
+def steal_rate(defender_spot, ball_hand, ticks=30, n=300):
+    stolen = 0
+    for seed in range(n):
+        s = steal_setup(defender_spot, ball_hand, seed)
+        for _ in range(ticks):
+            check_steals(s)
             if s.done:
+                stolen += 1
                 break
-        rolls += 1
-        assert len([e for e in s.events if "contact" in e]) == 1
-    assert rolls == 300
+    return stolen / n
 
 
-def test_contact_ends_only_past_the_margin():
-    s = make_state({0: (25, 30), 1: (10, 20), 2: (40, 20), 3: (25, 28), 4: (48, 45), 5: (2, 45)}, seed=1)
-    ball_tick(s)
-    s.players[3].pos = np.array([25.0, 30 - (CONTACT_END - 0.2)])   # inside the margin: still touching
-    ball_tick(s)
-    assert (0, 3) in s.contacts or s.done
-    s.players[3].pos = np.array([25.0, 30 - (CONTACT_END + 0.2)])   # past the margin: contact over
-    ball_tick(s)
-    assert (0, 3) not in s.contacts
+def test_body_between_ball_and_defender_protects_it():
+    """
+    Facing down, his right hand is toward -x. A defender on his -x side can reach
+    a ball in the right hand, but not one in the left (the body is in between).
+    """
+    exposed = steal_rate((22.5, 28.0), "right")
+    protected = steal_rate((22.5, 28.0), "left")
+    assert exposed > 0.15 and protected < exposed / 3
 
 
-def test_steal_chance_blends_by_who_initiated():
-    s = make_state({0: (25, 30), 1: (10, 20), 2: (40, 20), 3: (25, 28), 4: (48, 45), 5: (2, 45)})
-    handler, defender = s.players[0], s.players[3]
-    handler.vel, defender.vel = np.array([0.0, -10.0]), np.zeros(2)     # driver runs into him
-    assert np.isclose(steal_chance(handler, defender), STEAL_HANDLER_INITIATED)
-    handler.vel, defender.vel = np.zeros(2), np.array([0.0, 10.0])      # defender steps into him
-    assert np.isclose(steal_chance(handler, defender), STEAL_DEFENDER_INITIATED)
-    handler.vel, defender.vel = np.array([0.0, -7.0]), np.array([0.0, 3.0])   # 70/30
-    assert np.isclose(steal_chance(handler, defender), 0.7 * 0.15 + 0.3 * 0.05)
+def test_out_of_reach_means_no_steals():
+    assert steal_rate((25, 22), "right") == 0.0
+
+
+def test_crossover_reflex_moves_the_ball_away_from_the_defender():
+    s = steal_setup((20.5, 28.0), "right")          # defender over on the ball (right/-x) side, with space
+    update_dribble(s)
+    h = s.players[0]
+    assert h.ball_hand == "left" and h.crossover_until == s.tick + 3
+    s.tick += 3
+    from state import ball_position
+    assert hand_to_ball(s.players[3], ball_position(s)) > 3.0     # now on the far side
+
+
+def test_pass_leaves_from_the_hand():
+    from state import held_ball_position
+    s = make_state({0: (25, 30), 1: (10, 30), 2: (40, 10), **FAR})
+    s.players[0].facing = np.array([0.0, -1.0])
+    hand = held_ball_position(s, s.players[0]).copy()
+    throw_pass(s, 1)
+    assert np.allclose(s.ball.pos, hand)
 
 
 def test_shot_clock_violation():
@@ -199,3 +221,29 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("passed:", name)
+
+
+def test_no_strips_during_a_shot():
+    from shot import start_shot
+    s = steal_setup((22.5, 28.0), "right")
+    start_shot(s, "designed")
+    for _ in range(30):
+        check_steals(s)
+    assert not s.done
+
+
+
+def test_crossover_moves_the_ball_from_the_old_hand_to_the_new_one():
+    from state import held_ball_position, side_vector
+    s = steal_setup((20.5, 28.0), "right")
+    h = s.players[0]
+    before = float(np.dot(held_ball_position(s, h) - h.pos, side_vector(h)))
+    update_dribble(s)
+    sides = []
+    for _ in range(4):
+        sides.append(float(np.dot(held_ball_position(s, h) - h.pos, side_vector(h))))
+        s.tick += 1
+    assert before > 1.0                                   # right hand
+    assert np.isclose(sides[0], before)                   # starts where it was
+    assert all(a > b for a, b in zip(sides, sides[1:]))   # moves steadily across
+    assert sides[-1] < -1.0                               # ends in the left hand

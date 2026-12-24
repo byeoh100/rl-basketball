@@ -15,39 +15,10 @@ from plays import PLAY_NAMES, play_possession
 
 
 def draw_gif(frames, path: str, title: str) -> None:
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.animation import FuncAnimation, PillowWriter
-    from matplotlib.patches import Arc, Circle
-
-    fig, ax = plt.subplots(figsize=(5.2, 5.0))
-    ax.set_xlim(0, 50); ax.set_ylim(0, 47); ax.set_aspect("equal"); ax.axis("off")
-    ax.set_title(title, fontsize=9)
-    ax.plot([0, 50, 50, 0, 0], [0, 0, 47, 47, 0], color="0.6", lw=1)
-    ax.plot([3, 3], [0, 14.2], color="0.6", lw=1); ax.plot([47, 47], [0, 14.2], color="0.6", lw=1)
-    ax.add_patch(Arc((25, 5.25), 47.5, 47.5, theta1=22, theta2=158, color="0.6", lw=1))
-    ax.add_patch(Circle((25, 5.25), 0.75, fill=False, color="#D85A30", lw=1.5))
-    n = len(frames[0][0])
-    colors = ["#7F77DD"] * (n // 2) + ["#D85A30"] * (n // 2)
-    dots = [Circle((0, 0), 1.0, color=c) for c in colors]
-    for d in dots:
-        ax.add_patch(d)
-    labels = [ax.text(0, 0, str(i), ha="center", va="center", color="white", fontsize=6) for i in range(n)]
-    ball = Circle((0, 0), 0.6, color="#EF9F27", zorder=5)
-    ax.add_patch(ball)
-    info = ax.text(1, 45, "", fontsize=8)
-
-    def update(k):
-        pos, bpos, mode = frames[k]
-        for i, d in enumerate(dots):
-            d.center = pos[i]; labels[i].set_position(pos[i])
-        ball.center = bpos
-        info.set_text(f"t = {(k + 1) * 0.1:.1f} s   ball: {mode}")
-        return dots + labels + [ball, info]
-
-    FuncAnimation(fig, update, frames=len(frames), interval=100).save(path, writer=PillowWriter(fps=10))
-    plt.close(fig)
+    """frames: render.Pose list from play_possession(record=True)."""
+    from render import animate
+    from state import PLAYERS_PER_TEAM, Team
+    animate(frames, [Team.OFFENSE] * PLAYERS_PER_TEAM + [Team.DEFENSE] * PLAYERS_PER_TEAM, path, title)
 
 
 if __name__ == "__main__":

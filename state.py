@@ -75,6 +75,11 @@ class PlayerState:
     # it, and he moves with his man instead of only chasing a spot.
     match_vel: np.ndarray | None = None
     match_dir: np.ndarray | None = None   # the DIRECTION his man was going at that decision
+    # Hands (Day 5). Offense: which hand the ball is in, and when a crossover
+    # (switching hands, 0.3 s) finishes. During a crossover the ball travels
+    # across the front of his body.
+    ball_hand: str = "right"
+    crossover_until: int = -1
     # Offense only (Day 3): which way to go around a defender in the way.
     # "inside" = the side toward the ball, "outside" = away from it,
     # None = whichever side the geometry suggests. Plays will set this (Day 4),
@@ -227,11 +232,6 @@ class GameState:
     rng: np.random.Generator = field(default_factory=lambda: np.random.default_rng(0))
     result: PossessionResult | None = None
     shot: ShotWindup | None = None     # set while a shot is being released
-    # Steals happen once per NEW contact (Day 3). This remembers which
-    # (ball handler, defender) pairs are currently touching, so staying in
-    # contact doesn't keep rolling for steals. It's state: a paused sim must
-    # remember who is already touching.
-    contacts: set[tuple[int, int]] = field(default_factory=set)
     # A human-readable log of what happened, for debugging and demos.
     events: list[str] = field(default_factory=list)
 
@@ -244,15 +244,59 @@ class GameState:
         return copy.deepcopy(self)
 
 
+# ---------------------------------------------------------------------------
+# Hands (Day 5). A hand is a point: it rests at a shoulder and can reach out
+# about 2.5 ft. Shoulders sit either side of the body, relative to facing.
+# ---------------------------------------------------------------------------
+SHOULDER_OFFSET = 0.9      # ft from the body's center to each shoulder
+ARM_REACH = 2.5            # ft a hand can reach from its shoulder
+BALL_SIDE = 1.2            # dribble: ball this far to the side of the body...
+BALL_FORWARD = 0.4         # ...and a little in front (by the hip, not out toward the defender)
+GATHER_FORWARD = 1.0       # shooting gather: ball centered, both hands on it
+
+
+def side_vector(p: PlayerState) -> np.ndarray:
+    """Unit vector pointing to the player's RIGHT, given the way he faces."""
+    f = p.facing if p.facing is not None else np.array([0.0, -1.0])
+    return np.array([f[1], -f[0]])
+
+
+def shoulders(p: PlayerState) -> tuple[np.ndarray, np.ndarray]:
+    """(left shoulder, right shoulder)."""
+    r = side_vector(p)
+    return p.pos - r * SHOULDER_OFFSET, p.pos + r * SHOULDER_OFFSET
+
+
+def held_ball_position(state: GameState, p: PlayerState) -> np.ndarray:
+    """
+    Where a held ball is: in the dribble hand, out to the side and a bit in front;
+    crossing the front of the body during a crossover; centered in front during
+    a shot gather (both hands on it).
+    """
+    f = p.facing if p.facing is not None else np.array([0.0, -1.0])
+    r = side_vector(p)
+    if state.shot is not None and state.shot.shooter == p.player_id:
+        return p.pos + f * GATHER_FORWARD
+    side = 1.0 if p.ball_hand == "right" else -1.0     # ball_hand is already the NEW hand during a crossover
+    if state.tick < p.crossover_until:
+        # Halfway through the 0.3 s crossover the ball is right in front of him.
+        left = (p.crossover_until - state.tick) / CROSSOVER_TICKS   # 1 at the start -> 0 at the end
+        side = side * (1 - 2 * left)           # starts on the old side (-side), ends on the new one
+    return p.pos + f * BALL_FORWARD + r * side * BALL_SIDE
+
+
+CROSSOVER_TICKS = 3        # 0.3 s
+
+
 def ball_position(state: GameState) -> np.ndarray:
     """
-    Where the ball is. A held ball has no position of its own (one source of
-    truth: it's wherever the holder is), so we look it up.
-    `match` picks the branch based on which of the four classes the ball is.
+    Where the ball is. A held ball has no position of its own: it's in the
+    holder's hand (one source of truth: the holder plus which hand).
+    `match` picks the branch based on which of the classes the ball is.
     """
     match state.ball:
         case Held(holder=h):
-            return state.players[h].pos
+            return held_ball_position(state, state.players[h])
         case Pass(pos=p) | Loose(pos=p):
             return p
 

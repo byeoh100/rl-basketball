@@ -234,6 +234,9 @@ def update_facing(state: GameState) -> None:
         running = p.vel / speed if speed > 0.5 else p.facing
         if p.team is Team.OFFENSE:
             p.facing = running
+            if state.shot is not None and state.shot.shooter == p.player_id:
+                to_hoop = HOOP - p.pos          # a shooter squares up to the rim
+                p.facing = to_hoop / np.linalg.norm(to_hoop)
             continue
         far = p.target is not None and np.linalg.norm(p.target - p.pos) > TURN_AND_RUN_DISTANCE
         if p.match_vel is None or far:
