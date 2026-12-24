@@ -8,7 +8,7 @@ Design decisions:
       Held  -> [ends: shot]     holder shoots (see shot.py); a shot always ends the possession
       Held  -> [ends: steal]    on each NEW contact with a defender: 15% if the ball
                                 handler initiated it, 5% if the defender did, blended
-      Pass  -> Held             a teammate reaches it (not only the intended receiver)
+      Pass  -> Held             the intended receiver reaches it (or it's thrown into a teammate's body)
       Pass  -> [ends: interception]
       Pass  -> Loose            deflected by a defender (who can't touch it again for 0.3 s)
       Pass  -> [ends: out of bounds]
@@ -130,12 +130,24 @@ def lead_point(passer_pos: np.ndarray, receiver_pos: np.ndarray, receiver_vel: n
     return aim
 
 
+def pass_aim(passer, receiver) -> np.ndarray:
+    """
+    Where to throw: lead the receiver, but never past the spot he's heading to
+    (he stops there) and never off the court (he can't run out of bounds).
+    """
+    aim = lead_point(passer.pos, receiver.pos, receiver.vel)
+    if receiver.target is not None and \
+            np.linalg.norm(aim - receiver.pos) > np.linalg.norm(receiver.target - receiver.pos):
+        aim = receiver.target.copy()
+    return np.clip(aim, [1.0, 1.0], [COURT_WIDTH - 1.0, HALF_COURT_LENGTH - 1.0])
+
+
 def throw_pass(state: GameState, receiver: int) -> None:
     assert isinstance(state.ball, Held), "only the ball handler can pass"
     assert state.shot is None, "a shooter in his release is committed: no passing"
     passer = state.players[state.ball.holder]
     target = state.players[receiver]
-    aim = lead_point(passer.pos, target.pos, target.vel)
+    aim = pass_aim(passer, target)
     direction = aim - passer.pos
     direction /= np.linalg.norm(direction)
     state.ball = Pass(passer=passer.player_id, target=receiver,
@@ -146,8 +158,9 @@ def throw_pass(state: GameState, receiver: int) -> None:
 
 
 def end(state: GameState, outcome: Outcome, points: int = 0,
-        expected_points: float = 0.0, shot_distance: float | None = None) -> None:
-    state.result = PossessionResult(outcome, points, expected_points, shot_distance, state.tick)
+        expected_points: float = 0.0, shot_distance: float | None = None,
+        shot_tag: str | None = None) -> None:
+    state.result = PossessionResult(outcome, points, expected_points, shot_distance, state.tick, shot_tag)
     state.events.append(f"t={state.tick/10:.1f} END: {outcome.value} ({points} pts, {expected_points:.2f} expected)")
 
 
@@ -239,6 +252,10 @@ def update_pass(state: GameState) -> None:
 
     for t_enter, (t0, t1), p in reached:
         if p.team is Team.OFFENSE:
+            # Only the intended receiver reaches for it. A teammate standing in
+            # the way only "catches" it if it's thrown right into his body.
+            if p.player_id != ball.target and point_segment_distance(p.pos, start, end_pos)[0] > PLAYER_RADIUS:
+                continue
             catch_point = start + t_enter * (end_pos - start)
             if contested_catch(state, ball, catch_point):
                 return
@@ -333,6 +350,21 @@ def update_loose(state: GameState) -> None:
     ball.pos = end_pos
     if out_of_bounds(ball.pos):
         end(state, Outcome.DEAD_BALL)
+
+
+def meet_the_pass(state: GameState) -> None:
+    """
+    A receiver's reflex: while a pass is in the air, he moves to the point on the
+    ball's path closest to him, instead of continuing to a spot the ball may
+    reach before he does.
+    """
+    if not isinstance(state.ball, Pass):
+        return
+    ball = state.ball
+    r = state.players[ball.target]
+    speed_sq = float(np.dot(ball.vel, ball.vel))
+    t = max(0.0, float(np.dot(r.pos - ball.pos, ball.vel)) / speed_sq)   # seconds until closest point
+    r.target = ball.pos + ball.vel * t
 
 
 def set_loose_ball_chasers(state: GameState) -> None:

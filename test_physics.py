@@ -58,6 +58,29 @@ def test_two_moving_players_split_the_push():
     assert np.isclose(25 - a.pos[0], b.pos[0] - 26)   # each moved the same amount
 
 
+def test_backpedaling_is_slower_than_running_forward():
+    from physics import BACKPEDAL_SPEED_FACTOR
+    fwd = player(0, (25, 25), target=(25, 400)); fwd.facing = np.array([0.0, 1.0])
+    back = player(1, (25, 25), target=(25, -400)); back.facing = np.array([0.0, 1.0])   # faces up, moves down
+    for _ in range(30):
+        integrate(fwd); integrate(back)
+    assert np.linalg.norm(back.vel) <= MAX_SPEED * BACKPEDAL_SPEED_FACTOR + 1e-6
+    assert np.linalg.norm(fwd.vel) > np.linalg.norm(back.vel) + 5
+
+
+def test_braking_is_stronger_than_accelerating():
+    """Stopping from full speed takes less distance than reaching full speed."""
+    p = player(0, (0, 25), vel=(MAX_SPEED, 0))
+    stop_dist = 0.0
+    while np.linalg.norm(p.vel) > 0.1:
+        x = p.pos[0]; integrate(p); stop_dist += p.pos[0] - x
+    q = player(1, (0, 25), target=(500, 25))
+    go_dist = 0.0
+    while np.linalg.norm(q.vel) < MAX_SPEED - 0.1:
+        x = q.pos[0]; integrate(q); go_dist += q.pos[0] - x
+    assert stop_dist < go_dist * 0.8
+
+
 def test_same_start_same_result():
     """Determinism: the physics has no hidden randomness."""
     from demo_movement import run

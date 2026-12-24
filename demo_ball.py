@@ -64,8 +64,13 @@ def run(seed: int, receiver: int = 1, cut_side: str | None = None):
         if state.done:
             break
         tick(state)
+        mode = type(state.ball).__name__
+        if state.shot is not None:
+            mode = f"shooting ({state.shot.release_tick - state.tick} ticks to release)"
+        elif state.done and state.result.shot_distance is not None:
+            mode = f"{state.result.outcome.value} from {state.result.shot_distance:.1f} ft"
         frames.append((np.array([p.pos for p in state.players]),
-                       ball_position(state).copy(), type(state.ball).__name__))
+                       ball_position(state).copy(), mode))
     return state, frames
 
 

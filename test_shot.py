@@ -85,6 +85,26 @@ def test_closeout_during_release_contests_the_shot():
     assert closing.result.expected_points < open_shot.result.expected_points
 
 
+def test_shot_is_measured_where_it_is_released():
+    """A pull-up started at 6 ft that gathers into layup range is scored as a layup."""
+    s = shooting_state(defender_spot=(45, 40), shooter_vel=(0, -15))   # driving at the rim
+    s.players[0].pos = np.array([25.0, 11.25])                         # 6 ft from the hoop
+    start_shot(s)
+    assert s.shot.release_tick == 10                                    # pull-up: 1.0 s, set at the start
+    while not s.done:
+        tick(s)
+    assert s.result.shot_distance < 6.0
+    assert np.isclose(s.result.expected_points, 2 * make_probability(s.result.shot_distance, 20, 15.0), atol=0.02)
+
+
+def test_defender_behind_a_screen_cannot_contest():
+    from shot import contest_gap
+    s = shooting_state(defender_spot=(25, 25))           # 3 ft away: normally a contest
+    assert contest_gap(s, s.players[0]) < 4
+    s.players[1].pos = np.array([25.0, 26.5])            # a teammate's body in between
+    assert contest_gap(s, s.players[0]) > 6              # screened off: the shooter is open
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

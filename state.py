@@ -37,7 +37,7 @@ CORNER_THREE_X = 3.0            # corner three line: 3 ft in from each sideline 
 
 TICK_SECONDS = 0.1          # one simulation tick
 SHOT_CLOCK_SECONDS = 24.0
-PLAYERS_PER_TEAM = 3
+PLAYERS_PER_TEAM = 5          # 5-on-5 since Day 4 (was 3)
 
 
 class Team(Enum):
@@ -61,6 +61,7 @@ class PlayerState:
     vel: np.ndarray         # (vx, vy) in feet/second. Without this, we'd know
                             # where a player is but not where they'll be next tick.
     target: np.ndarray | None = None   # the spot they're steering toward
+    facing: np.ndarray | None = None   # unit vector: the way his body faces (Day 4)
     # Defenders only (Day 2 decision): ticks left until this defender looks at the
     # court again and picks a new target. This is the "reaction pause" and it's
     # part of the state: a paused sim must remember where each countdown was.
@@ -69,6 +70,11 @@ class PlayerState:
     # A defender can only make a play on a pass after looking at the court
     # at least once since it was thrown (option 2b, reaction time).
     last_decision_tick: int = -1
+    # Defenders only (Day 4): the velocity of the man he's guarding, as seen at
+    # his last decision. He MIRRORS it ("offset pursuit"): his target moves with
+    # it, and he moves with his man instead of only chasing a spot.
+    match_vel: np.ndarray | None = None
+    match_dir: np.ndarray | None = None   # the DIRECTION his man was going at that decision
     # Offense only (Day 3): which way to go around a defender in the way.
     # "inside" = the side toward the ball, "outside" = away from it,
     # None = whichever side the geometry suggests. Plays will set this (Day 4),
@@ -126,6 +132,13 @@ class PlayState:
     play_id: int            # which play was called
     phase: int = 0          # which step of the play we're in
     phase_time: float = 0.0 # seconds spent in the current phase
+    # Who plays which part in this play, e.g. {"handler": 0, "screener": 1}.
+    # Decided when the play starts; it's state because a paused play must
+    # remember it.
+    roles: dict[str, int] = field(default_factory=dict)
+    broke_down: bool = False   # the play timed out and fell back to isolation
+    # Spots a play fixes once and then sticks to, e.g. where the screen is set.
+    spots: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 @dataclass
@@ -135,7 +148,16 @@ class DefenseState:
     directly: it has to recognize the scheme from where defenders stand.
     """
     scheme_id: int
-    assignments: dict[int, int]   # defender id -> offensive player they guard
+    assignments: dict[int, int]   # defender id -> offensive player they guard (switches change it)
+    # Help defense (Day 4): who left his man to stop a drive, and who rotated
+    # over to cover the helper's man. Part of the state: a paused possession
+    # must remember who is helping.
+    helper: int | None = None
+    rotator: int | None = None
+    # After a switch, no new switch until this tick: otherwise the two
+    # defenders would swap back and forth every tick while the screener
+    # is still standing there (the same idea as contact hysteresis).
+    no_switch_until: int = -1
 
 
 class Outcome(Enum):
@@ -163,6 +185,11 @@ class PossessionResult:
     expected_points: float = 0.0
     shot_distance: float | None = None   # for comparing with NBA data later
     ticks: int = 0
+    # Day 4: why the shot was taken. "designed" = the play's intended shot,
+    # "improvised" = taken early because the shooter was completely open,
+    # "forced" = the shot clock was about to run out. For credit assignment:
+    # did the play work, or did an open shot rescue it?
+    shot_tag: str | None = None
 
 
 @dataclass
@@ -176,6 +203,7 @@ class ShotWindup:
     shooter: int
     release_tick: int          # the tick the ball leaves his hands
     speed_at_start: float      # ft/s when he started the shot (the "set your feet" penalty)
+    tag: str = "designed"      # designed / improvised / forced (see PossessionResult)
 
 
 @dataclass

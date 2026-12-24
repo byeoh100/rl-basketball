@@ -2,7 +2,8 @@
 One full simulation tick, in order. Keeping the order in one place matters:
 the same steps in a different order give different results.
 """
-from ball import ball_tick, set_loose_ball_chasers
+from ball import ball_tick, meet_the_pass, set_loose_ball_chasers
+from defense import defender_target, defense_tick
 from physics import physics_tick
 from shot import hold_shooter, shot_tick
 from state import GameState
@@ -13,16 +14,21 @@ def tick(state: GameState, collisions: bool = True) -> None:
     Before calling: the offense (a play) has set its players' targets and may
     have passed or started a shot.
     1. A shooter in his release stays put (he's committed).
-    2. If the ball is loose, the nearest player on each team chases it.
-    3. Players move (defenders react after their pause), and collide.
-    4. The ball moves and we check catches, interceptions, deflections,
+    2. The defense reads the court as a team: help on drives, screens.
+    3. A receiver moves to meet a pass in the air; if the ball is loose, the
+       nearest player on each team chases it.
+    4. Players move (each defender re-reads his own target after his reaction
+       pause, using the scheme), and collide.
+    5. The ball moves and we check catches, interceptions, deflections,
        steals, out of bounds, and the shot clock.
-    5. If a shot's release time has come, the ball leaves his hands.
+    6. If a shot's release time has come, the ball leaves his hands.
     """
     if state.done:
         return
     hold_shooter(state)
+    defense_tick(state)
+    meet_the_pass(state)
     set_loose_ball_chasers(state)
-    physics_tick(state, collisions=collisions)
+    physics_tick(state, collisions=collisions, choose_target=defender_target)
     ball_tick(state)
     shot_tick(state)
