@@ -67,9 +67,10 @@ def man_of(state: GameState, defender: PlayerState) -> PlayerState:
     return state.players[state.defense.assignments[defender.player_id]]
 
 
-def defender_of(state: GameState, offensive_id: int) -> PlayerState:
-    d = next(d for d, o in state.defense.assignments.items() if o == offensive_id)
-    return state.players[d]
+def defender_of(state: GameState, offensive_id: int) -> PlayerState | None:
+    """The defender assigned to this offensive player (None if nobody guards him, as in drills)."""
+    d = next((d for d, o in state.defense.assignments.items() if o == offensive_id), None)
+    return None if d is None else state.players[d]
 
 
 def ball_you_man(state: GameState, man: PlayerState, scheme: Scheme) -> np.ndarray:
@@ -108,6 +109,9 @@ def update_help(state: GameState, scheme: Scheme) -> None:
         return
     h = state.players[state.ball.holder]
     on_ball = defender_of(state, h.player_id)
+    if on_ball is None:
+        d.helper = d.rotator = None
+        return
     beaten = distance_to_hoop(h.pos) < distance_to_hoop(on_ball.pos)
     if not (beaten and distance_to_hoop(h.pos) <= HELP_DISTANCE):
         d.helper = d.rotator = None
@@ -135,6 +139,8 @@ def update_screens(state: GameState, scheme: Scheme) -> None:
         return
     h = state.players[state.ball.holder]
     on_ball = defender_of(state, h.player_id)
+    if on_ball is None:
+        return
     screener = next((o for o in state.players if o.team is Team.OFFENSE and o is not h
                      and np.linalg.norm(o.pos - on_ball.pos) < SCREEN_DISTANCE), None)
     if screener is None:
@@ -143,6 +149,8 @@ def update_screens(state: GameState, scheme: Scheme) -> None:
         if state.tick < state.defense.no_switch_until:
             return
         other = defender_of(state, screener.player_id)
+        if other is None:
+            return
         state.defense.no_switch_until = state.tick + SWITCH_COOLDOWN_TICKS
         a = state.defense.assignments
         a[on_ball.player_id], a[other.player_id] = screener.player_id, h.player_id

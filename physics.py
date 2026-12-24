@@ -35,9 +35,13 @@ from state import (COURT_WIDTH, HALF_COURT_LENGTH, HOOP, TICK_SECONDS, GameState
 # Tunable numbers. Grouped here so experiments can change them in one place
 # (they'll move into a config file on Dec 23).
 # ---------------------------------------------------------------------------
-MAX_SPEED = 22.0          # ft/s, roughly an NBA sprint
-MAX_ACCEL = 20.0          # ft/s^2, about 1 second to reach full speed
-MAX_DECEL = 30.0          # ft/s^2: players stop and plant harder than they speed up (1.5x)
+# Calibrated (movement polish) so the combine drills match real NBA numbers:
+# 3/4-court sprint 3.3 s (combine: 3.3 +/- 0.1 s for drafted players) and
+# lane agility 11.1 s (combine: most players 11.0-11.5 s). These are
+# max-effort limits; in games players are usually well below them.
+MAX_SPEED = 26.0          # ft/s (~17.7 mph)
+MAX_ACCEL = 28.0          # ft/s^2: about 0.9 s to reach full speed
+MAX_DECEL = 42.0          # ft/s^2: players stop and plant harder than they speed up (1.5x)
 DRIBBLE_SPEED_FACTOR = 0.85   # a ball handler is slower than the same player without the ball
 # Direction-dependent speed for defenders, relative to the way they FACE:
 # full speed running forward, slower sliding sideways, slowest backpedaling.
@@ -209,8 +213,9 @@ def direction_factor(p: PlayerState, vel: np.ndarray) -> float:
 
 
 def integrate(p: PlayerState, players: list[PlayerState] | None = None,
-              ball_pos: np.ndarray | None = None, top_speed: float = MAX_SPEED) -> None:
+              ball_pos: np.ndarray | None = None, top_speed: float | None = None) -> None:
     """Euler integration for one player, one tick. Pass `players` to turn on avoidance."""
+    top_speed = MAX_SPEED if top_speed is None else top_speed
     acc = steering_acceleration(p, players, ball_pos)
     vel = p.vel + acc * TICK_SECONDS
     p.vel = clamp_length(vel, top_speed * direction_factor(p, vel))
