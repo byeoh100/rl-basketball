@@ -59,6 +59,8 @@ LOOSE_BALL_FRICTION = 15.0      # ft/s^2: a rolling ball slows down and stops
 STEAL_HAZARD_MAX = 3.5          # steals per second at point-blank range: tuned so strips are ~4% of possessions
 STEAL_CURVE = 2                 # rate ~ (1 - reach/ARM_REACH)^STEAL_CURVE: low at arm's length, steep up close
 CROSSOVER_TRIGGER = 1.0         # ft: switch hands once the defender is this far over on the ball side
+REFLEX_COOLDOWN_TICKS = 5       # 0.5 s after a crossover before the reflex crosses again (hysteresis:
+                                # without it the ball ping-ponged hand to hand as he turned, Day 6)
 
 
 # ---------------------------------------------------------------------------
@@ -212,17 +214,28 @@ def check_steals(state: GameState) -> None:
             return
 
 
+def start_crossover(state: GameState, h, new_hand: str, why: str = "") -> None:
+    """Switch the ball to new_hand: 0.3 s with the ball crossing in front of his body (exposed)."""
+    if h.ball_hand == new_hand or state.tick < h.crossover_until:
+        return
+    h.ball_hand = new_hand
+    h.crossover_until = state.tick + CROSSOVER_TICKS
+    state.events.append(f"t={state.tick/10:.1f} {h.player_id} crosses over to his {h.ball_hand}{why}")
+
+
 def update_dribble(state: GameState) -> None:
     """
     The ball handler's reflex (Day 5): keep the ball in the hand AWAY from his
-    defender. When the defender gets over to the ball side, he crosses over:
-    0.3 s with the ball moving across the front of his body (exposed).
+    defender. When the defender gets over to the ball side, he crosses over.
+    It stays on during drives too: a drive starts with the ball in the outside
+    hand, but if the defender beats him to that side, the ball has to move.
+    (Turning it off during drives was a Day 6 bug: 35-46% of drives got stripped.)
     """
     if not isinstance(state.ball, Held) or state.shot is not None:
         return
     h = state.players[state.ball.holder]
-    if state.tick < h.crossover_until:
-        return
+    if h.crossover_until >= 0 and state.tick < h.crossover_until + REFLEX_COOLDOWN_TICKS:
+        return                                                  # mid-crossover, or just finished one
     defenders = [p for p in state.players if p.team is Team.DEFENSE]
     if not defenders:
         return
@@ -230,9 +243,7 @@ def update_dribble(state: GameState) -> None:
     lateral = float(np.dot(d.pos - h.pos, side_vector(h)))     # + = defender on his right
     ball_side = 1.0 if h.ball_hand == "right" else -1.0
     if lateral * ball_side > CROSSOVER_TRIGGER:                 # defender is on the ball side
-        h.ball_hand = "left" if h.ball_hand == "right" else "right"
-        h.crossover_until = state.tick + CROSSOVER_TICKS
-        state.events.append(f"t={state.tick/10:.1f} {h.player_id} crosses over to his {h.ball_hand}")
+        start_crossover(state, h, "left" if h.ball_hand == "right" else "right")
 
 
 def reach_exposure(p, start: np.ndarray, end_pos: np.ndarray) -> tuple[float, float] | None:

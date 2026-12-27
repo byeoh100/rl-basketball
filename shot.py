@@ -41,7 +41,7 @@ import numpy as np
 
 from ball import end
 from physics import SET_SPEED
-from state import (TICK_SECONDS, GameState, Held, Outcome, ShotWindup, Team,
+from state import (TICK_SECONDS, GameState, Held, Outcome, ShotWindup, Team, behind_backboard,
                    distance_to_hoop, is_three_pointer)
 
 # Release times (seconds)
@@ -58,14 +58,16 @@ B_LOG_DISTANCE = -0.184    # per unit of ln(feet): jump shots get harder with di
 B_LAYUP = 0.786            # bonus inside LAYUP_RANGE: a different, easier shot
 B_CONTEST = -0.08          # per foot a defender is inside CONTEST_RANGE (~10 points at 1 ft)
 B_SPEED = -0.02            # per ft/s of speed when the shot started (~4 points at 8 ft/s)
+B_BEHIND_BOARD = -3.0      # Day 6: shooting from behind the backboard (a 68% layup drops to ~10%)
 
 
-def make_probability(distance: float, defender_gap: float, speed: float) -> float:
+def make_probability(distance: float, defender_gap: float, speed: float, behind_board: bool = False) -> float:
     z = (B0
          + B_LOG_DISTANCE * np.log(max(distance, 1.0))      # ln(1) = 0: no blow-up at the rim
          + B_LAYUP * (distance <= LAYUP_RANGE)
          + B_CONTEST * max(0.0, CONTEST_RANGE - defender_gap)
-         + B_SPEED * speed)
+         + B_SPEED * speed
+         + B_BEHIND_BOARD * behind_board)
     return float(1.0 / (1.0 + np.exp(-z)))
 
 
@@ -147,15 +149,29 @@ def release(state: GameState) -> None:
     distance = distance_to_hoop(shooter.pos)
     value = 3 if is_three_pointer(shooter.pos) else 2
     gap = contest_gap(state, shooter)          # screened-off defenders can't contest
-    p = make_probability(distance, gap, state.shot.speed_at_start)
+    behind = behind_backboard(shooter.pos)
+    p = make_probability(distance, gap, state.shot.speed_at_start, behind)
     made = state.rng.random() < p
     state.events.append(f"t={state.tick/10:.1f} release: {distance:.1f} ft, nearest contesting defender {gap:.1f} ft, "
-                        f"{p:.0%} to go in")
+                        f"{'BEHIND THE BACKBOARD, ' if behind else ''}{p:.0%} to go in")
     tag = state.shot.tag
     state.shot = None
     end(state, Outcome.SHOT_MADE if made else Outcome.SHOT_MISSED,
         points=value if made else 0, expected_points=p * value, shot_distance=distance,
         shot_tag=tag)
+
+
+def shot_value_now(state: GameState, shooter) -> float:
+    """
+    Expected points if he shot right now from where he is (used by decisions:
+    "is a pull-up here worth it?"). Uses today's contest and speed; the real
+    shot is measured again at release.
+    """
+    distance = distance_to_hoop(shooter.pos)
+    value = 3 if is_three_pointer(shooter.pos) else 2
+    p = make_probability(distance, contest_gap(state, shooter), float(np.linalg.norm(shooter.vel)),
+                         behind_backboard(shooter.pos))
+    return p * value
 
 
 def hold_shooter(state: GameState) -> None:

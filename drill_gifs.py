@@ -9,7 +9,7 @@ from ball import check_steals, hand_to_ball, throw_pass, update_dribble
 from physics import integrate
 from sim import tick
 from render import Poser, animate
-from state import HOOP, Held, Loose, Team, ball_position
+from state import HOOP, Held, Loose, Team, ball_position, distance_to_hoop
 
 
 def lane_court(ax):
@@ -30,6 +30,8 @@ def record(s, steps, before_tick=None, label=lambda s: ""):
             break
         tick(s)
         frames.append(poser(s.players, s, label(s)))
+    if frames:
+        frames += poser.shot_flight(s, frames[-1])            # ball flight if it ended in a shot
     return frames
 
 
@@ -162,10 +164,103 @@ def pass_by_defender_gif():
             fps=5, zoom=(2, 28, 20, 40))
 
 
+# ---------------------------------------------------------------------------
+# Dribble moves (Day 6)
+# ---------------------------------------------------------------------------
+
+def scripted_drive_gif(path, title, side, counter_at=None, seed=6):
+    """Same setup as drills.drive_line / counter_timing, recorded."""
+    from moves import counter, drive_target, is_beaten, start_drive
+    s, h, d = drills.drive_setup(seed, 12)
+    start_drive(s, h, side)
+    poser, frames, beat = Poser(), [], None
+    for k in range(40):
+        t = k * 0.1
+        if counter_at is not None and abs(t - counter_at) < 0.05 and not is_beaten(h, d):
+            counter(s, h)
+        h.target = drive_target(s, h)
+        tick(s)
+        if beat is None and is_beaten(h, d):
+            beat = t + 0.1
+        status = "STRIPPED" if s.done else f"past him at {beat:.1f} s" if beat else f"attacking {h.drive_side}"
+        frames.append(poser(s.players, s, f"{status}, ball in {h.ball_hand} hand"))
+        if s.done or distance_to_hoop(h.pos) < 6:
+            break
+    frames += [frames[-1]] * 5
+    end = "stripped" if s.done else f"got past at {beat:.1f} s" if beat else "defender stayed in front"
+    animate(frames, teams_of(s), path, f"{title}: {end}", trails=[0, 1], fps=5, zoom=(5, 45, 0, 34))
+
+
+def drive_line_gif():
+    """Two drives from the drill: one that gets past, one where the defender stays in front."""
+    scripted_drive_gif("drill_drive_line.gif", "Driving line (45 degrees, then the rim)", "right", seed=pick_seed(True))
+    scripted_drive_gif("drill_drive_line_contained.gif", "Driving line, defender contains", "right", seed=pick_seed(False))
+
+
+def pick_seed(want_beat: bool) -> int:
+    """First drill seed (driving right, no counter) that ends the way we want to show."""
+    for seed in range(40):
+        s, h, _ = drills.drive_setup(seed, 12)
+        out, _ = drills.run_drive(s, h, "right")
+        if (out == "beat him") == want_beat and out != "stripped":
+            return seed
+    return 0
+
+
+def counter_gif():
+    scripted_drive_gif("drill_counter.gif", "Counter: drive right, cross over at 0.6 s", "right", counter_at=0.6)
+
+
+def contained_choice_gif():
+    """A contained drive and the driver's instinct (pull-up / pass / reset), with two corner shooters."""
+    from plays import attack
+    want = None
+    for seed in range(60):                     # show one that passes out after being contained
+        s, h = drills.contained_setup(seed)
+        choice, info = drills.contained_possession(s, h)
+        if choice == "pass" and info == "completed":
+            want = seed
+            break
+    s, h = drills.contained_setup(want if want is not None else 0)
+    poser, frames, last = Poser(), [], ""
+    for _ in range(45):
+        if s.done:
+            break
+        if isinstance(s.ball, Held) and s.ball.holder == h.player_id:
+            attack(s, h)
+        tick(s)
+        for e in s.events[-2:]:
+            if "contained" in e or "drives" in e or "caught" in e:
+                last = e.split(" ", 1)[1]
+        frames.append(poser(s.players, s, last))
+        if isinstance(s.ball, Held) and s.ball.holder != h.player_id:
+            frames += [poser(s.players, s, last)] * 6
+            break
+    animate(frames, teams_of(s), "drill_contained_choice.gif",
+            "Contained drive: the driver's instinct (pull up / pass / reset)", trails=[0, 3], fps=5)
+
+
+def behind_backboard_gif():
+    """Corner baseline drive: the backboard (thick line) and no shots from behind it."""
+    poser, frames, final = Poser(), [], {}
+    def rec(s):
+        final["s"] = s
+        last = next((e.split(" ", 1)[1] for e in reversed(s.events) if "contained" in e or "starts" in e
+                     or "release" in e or "drives" in e), "")
+        frames.append(poser(s.players, s, last[:70]))
+    shot_behind, _, result = drills.baseline_drive(2, record=rec)
+    frames += poser.shot_flight(final["s"], frames[-1]) or [frames[-1]] * 6
+    end = result.outcome.value if result else "no shot"
+    animate(frames, [Team.OFFENSE, Team.DEFENSE], "drill_behind_backboard.gif",
+            f"Baseline drive vs the backboard (8 s clock): {end}", trails=[0, 1], fps=5, zoom=(15, 50, 0, 25))
+
+
 if __name__ == "__main__":
     lane_agility_gif(); slide_gif(); closeout_gif(); screen_gif(0, "over"); screen_gif(1, "under"); drive_gif()
     protection_gif(); crossover_gif(5.5, "with_space", False); crossover_gif(2.4, "in_his_face", True)
-    pass_by_defender_gif()
+    pass_by_defender_gif(); drive_line_gif(); counter_gif(); contained_choice_gif(); behind_backboard_gif()
     print("saved drill_lane_agility.gif, drill_defensive_slide.gif, drill_closeout.gif, "
           "drill_screen_over.gif, drill_screen_under.gif, drill_drive.gif,\n      drill_ball_protection.gif, "
-          "drill_crossover_with_space.gif, drill_crossover_in_his_face.gif, drill_pass_deflection.gif")
+          "drill_crossover_with_space.gif, drill_crossover_in_his_face.gif, drill_pass_deflection.gif,\n      "
+          "drill_drive_line.gif, drill_drive_line_contained.gif, drill_counter.gif,\n      "
+          "drill_contained_choice.gif, drill_behind_backboard.gif")

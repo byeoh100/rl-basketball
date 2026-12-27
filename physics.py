@@ -58,8 +58,21 @@ LOOKAHEAD_MIN = 5.0       # ft: but always at least this far, so a player starti
 AVOID_CLEARANCE_DEFENDER = 1.5   # ft of space offense tries to leave around defenders
 AVOID_CLEARANCE_TEAMMATE = 0.5   # ft around teammates: tight enough to rub off a screen
 SET_SPEED = 2.0           # ft/s: slower than this counts as "set" and can't be pushed
+# "Close enough" zone (Day 6): a defender within PLANT_ENTER of his spot, whose
+# man is barely moving, plants and stands still; he moves again once the spot is
+# more than PLANT_RELEASE away or his man moves. Hysteresis, like contacts and
+# switches. Without it defenders crept at 0.3-3 ft/s 45% of the time (slide-y).
+PLANT_ENTER = 0.5         # ft
+PLANT_RELEASE = 1.0       # ft
+PLANT_MAN_SPEED = 1.0     # ft/s: his man must be slower than this
 REACH = 3.0              # ft: catching/steal reach (used by the ball module)
-REACTION_TICKS = 2        # 0.2 s: how often a defender re-reads the court
+REACTION_TICKS = 2        # 0.2 s: the AVERAGE time between a defender's reads of the court
+# Day 6: each read's wait is random (0.1 / 0.2 / 0.3 s, mean 0.2 s), drawn from
+# the game's RNG so runs stay reproducible. Real reactions vary read to read;
+# without this, a drive is a deterministic race and every outcome flips at once
+# when a parameter moves (a cliff), so rates can't be calibrated.
+REACTION_CHOICES = (1, 2, 3)          # ticks
+REACTION_WEIGHTS = (0.25, 0.5, 0.25)
 GUARD_DISTANCE = 4.0      # ft: how far a defender stays off their player, toward the hoop
 
 
@@ -234,8 +247,12 @@ def update_facing(state: GameState) -> None:
         running = p.vel / speed if speed > 0.5 else p.facing
         if p.team is Team.OFFENSE:
             p.facing = running
-            if state.shot is not None and state.shot.shooter == p.player_id:
-                to_hoop = HOOP - p.pos          # a shooter squares up to the rim
+            shooting = state.shot is not None and state.shot.shooter == p.player_id
+            if shooting or p.reset_to is not None:
+                # A shooter squares up to the rim; a ball handler backing out to
+                # reset keeps facing the rim too (a retreat dribble), instead of
+                # turning his back on his defender (Day 6).
+                to_hoop = HOOP - p.pos
                 p.facing = to_hoop / np.linalg.norm(to_hoop)
             continue
         far = p.target is not None and np.linalg.norm(p.target - p.pos) > TURN_AND_RUN_DISTANCE
@@ -359,8 +376,13 @@ def update_defender_targets(state: GameState, choose_target=None) -> None:
                 p.target = p.target + p.match_vel * TICK_SECONDS   # his spot moves with his man
             continue
         p.target = choose_target(state, p)
-        p.decision_timer = REACTION_TICKS
+        p.decision_timer = next_reaction(state)
         p.last_decision_tick = state.tick
+
+
+def next_reaction(state: GameState) -> int:
+    """How many ticks until this defender's next read (random, mean REACTION_TICKS)."""
+    return int(state.rng.choice(REACTION_CHOICES, p=REACTION_WEIGHTS))
 
 
 def stagger_reactions(state: GameState) -> None:
@@ -370,14 +392,41 @@ def stagger_reactions(state: GameState) -> None:
         p.decision_timer = k % (REACTION_TICKS + 1)
 
 
+def update_planted(state: GameState) -> None:
+    """The close-enough zone for defenders (see PLANT_ENTER / PLANT_RELEASE)."""
+    if isinstance(state.ball, Loose):
+        for p in state.players:
+            p.planted = False
+        return
+    for p in state.players:
+        if p.team is not Team.DEFENSE or p.target is None:
+            p.planted = False
+            continue
+        man_id = state.defense.assignments.get(p.player_id)
+        man_speed = float(np.linalg.norm(state.players[man_id].vel)) if man_id is not None else 0.0
+        off_spot = float(np.linalg.norm(p.target - p.pos))
+        if p.planted:
+            if off_spot > PLANT_RELEASE or man_speed >= PLANT_MAN_SPEED:
+                p.planted = False
+        elif off_spot < PLANT_ENTER and man_speed < PLANT_MAN_SPEED:
+            p.planted = True
+
+
 def physics_tick(state: GameState, collisions: bool = True, choose_target=None) -> None:
     """Advance every player by one tick. Offense targets are set elsewhere (plays, Day 4)."""
     update_defender_targets(state, choose_target)
     update_facing(state)
     holder = state.ball.holder if isinstance(state.ball, Held) else None
+    update_planted(state)
     for p in state.players:
         top = MAX_SPEED * (DRIBBLE_SPEED_FACTOR if p.player_id == holder else 1.0)
-        integrate(p, state.players, ball_position(state), top_speed=top)
+        if p.planted:
+            target, match = p.target, p.match_vel           # stand still this tick...
+            p.target, p.match_vel = p.pos.copy(), None
+            integrate(p, state.players, ball_position(state), top_speed=top)
+            p.target, p.match_vel = target, match           # ...but keep his real spot
+        else:
+            integrate(p, state.players, ball_position(state), top_speed=top)
     if collisions:
         resolve_collisions(state.players)
     for p in state.players:

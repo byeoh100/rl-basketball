@@ -378,6 +378,185 @@ def pass_by_defender(n: int = 600) -> dict:
     return out
 
 
+# ---------------------------------------------------------------------------
+# Dribble moves (Day 6). The moves are called directly with scripted timing,
+# so these measure the MOVES, not the placeholder rules in decisions.py.
+# ---------------------------------------------------------------------------
+
+def drive_setup(seed: int, n: int):
+    """Handler on the arc at one of n angles; tight-man defender 3.5 ft in front, toward the rim."""
+    angle = np.radians(-40 + 80 * (seed % n) / max(n - 1, 1))
+    start = HOOP + 26 * np.array([np.sin(angle), np.cos(angle)])
+    s = mini_game({0: tuple(start)}, {5: (tuple(start + (HOOP - start) / 26 * 3.5), 0)}, holder=0, seed=seed)
+    return s, s.players[0], s.players[1]
+
+
+def run_drive(s, h, side, counter_at=None, seconds=4.0):
+    """
+    Script one drive: attack `side`, optionally counter at `counter_at` seconds.
+    Returns (outcome, seconds until his hip was past the defender or None).
+    """
+    from moves import counter, drive_target, is_beaten, start_drive
+    start_drive(s, h, side)
+    beat_time = None
+    for k in range(int(seconds * 10)):
+        t = k * 0.1
+        if counter_at is not None and abs(t - counter_at) < 0.05 and h.counters_used == 0 \
+                and not is_beaten(h, s.players[1]):
+            counter(s, h)
+        h.target = drive_target(s, h)
+        tick(s)
+        if s.done:
+            return "stripped", beat_time
+        if beat_time is None and is_beaten(h, s.players[1]):
+            beat_time = t + 0.1
+        if distance_to_hoop(h.pos) < 6:
+            break
+    return ("beat him" if beat_time is not None else "stayed in front"), beat_time
+
+
+def drive_line(n: int = 60) -> dict:
+    """The driving line alone (no counter), alternating sides, vs a set tight-man defender."""
+    res, times = {"beat him": 0, "stayed in front": 0, "stripped": 0}, []
+    for seed in range(n):
+        s, h, _ = drive_setup(seed, 12)
+        out, t = run_drive(s, h, "left" if seed % 2 else "right")
+        res[out] += 1
+        if t is not None:
+            times.append(t)
+    out = {k: f"{100 * v / n:.0f}%" for k, v in res.items()}
+    out["time to get past (s)"] = round(float(np.mean(times)), 2) if times else None
+    return out
+
+
+def counter_timing(n: int = 60) -> dict:
+    """Drive one side, then counter at a scripted time. Earlier = defender closer = riskier crossover?"""
+    out = {}
+    for at in (None, 0.2, 0.4, 0.6, 0.8):
+        res = {"beat him": 0, "stayed in front": 0, "stripped": 0}
+        for seed in range(n):
+            s, h, _ = drive_setup(seed, 12)
+            o, _ = run_drive(s, h, "left" if seed % 2 else "right", counter_at=at)
+            res[o] += 1
+        out["no counter" if at is None else f"counter at {at:.1f} s"] = \
+            ", ".join(f"{k} {100 * v / n:.0f}%" for k, v in res.items())
+    return out
+
+
+def contained_setup(seed: int):
+    """Handler on the arc vs a set tight-man defender, two shooters in the corners (guarded)."""
+    angle = np.radians(-30 + 60 * (seed % 7) / 6)
+    start = HOOP + 26 * np.array([np.sin(angle), np.cos(angle)])
+    s = mini_game({0: tuple(start), 1: (1.5, 4.0), 2: (48.5, 4.0)},
+                  {5: (tuple(start + (HOOP - start) / 26 * 4.45), 0), 6: ((5.0, 6.0), 1), 7: ((45.0, 6.0), 2)},
+                  holder=0, seed=seed)
+    return s, s.players[0]
+
+
+def contained_possession(s, h, seconds=6.0):
+    """Run the driver's instinct (plays.attack) until his first contained choice plays out."""
+    from plays import attack
+    for _ in range(int(seconds * 10)):
+        if s.done:
+            break
+        if isinstance(s.ball, Held) and s.ball.holder == h.player_id:
+            attack(s, h)
+        before = len(s.events)
+        tick(s)
+        new = " ".join(s.events[before - 3:])
+        if "backs out to reset" in new:
+            return "reset", None
+        if isinstance(s.ball, Held) and s.ball.holder != h.player_id:
+            return "pass", "completed"
+    if not s.done:
+        return "none", None
+    if s.result.outcome.name in ("INTERCEPTION", "RECOVERY"):
+        return "pass", "turned over"
+    if s.result.shot_tag is not None:
+        return "pull-up" if s.result.shot_tag == "improvised" else "finish", s.result.expected_points
+    return "stripped", None
+
+
+def contained_choice(n: int = 140) -> dict:
+    """
+    How the driver's instinct (decisions.contained_choice) handles a contained
+    drive: how often each choice, what the pull-ups are worth, how often the
+    pass gets through. Drives that get past and finish are counted separately.
+    """
+    from collections import Counter
+    c, pull_ep, passes = Counter(), [], Counter()
+    for seed in range(n):
+        s, h = contained_setup(seed)
+        choice, info = contained_possession(s, h)
+        c[choice] += 1
+        if choice == "pull-up":
+            pull_ep.append(info)
+        if choice == "pass":
+            passes[info] += 1
+    out = {k: f"{100 * v / n:.0f}%" for k, v in c.most_common()}
+    if pull_ep:
+        out["pull-up expected points"] = round(float(np.mean(pull_ep)), 2)
+    if passes:
+        out["passes completed"] = f"{passes['completed']}/{sum(passes.values())}"
+    return out
+
+
+def baseline_drive(seed: int, record=None):
+    """
+    Corner baseline drive against a defender, 8 s on the shot clock so it must
+    end in a shot. Runs the driver's instinct (plays.attack) and the forced-shot
+    rule. Returns (shot taken from behind the board?, ticks he held the ball
+    behind the board, result).
+    """
+    from decisions import decide_shot
+    from plays import attack
+    from shot import start_shot
+    from state import behind_backboard
+    s = mini_game({0: (44.0, 8.0)}, {5: ((41.0, 9.0), 0)}, holder=0, seed=seed)
+    s.shot_clock = 8.0
+    h, behind_ticks, shot_behind = s.players[0], 0, None
+    for _ in range(100):
+        if s.done:
+            break
+        if isinstance(s.ball, Held) and s.shot is None:
+            if decide_shot(s) == "forced":
+                start_shot(s, tag="forced")
+            else:
+                attack(s, h)
+        if s.shot is not None and shot_behind is None:
+            shot_behind = behind_backboard(h.pos)
+        tick(s)
+        if isinstance(s.ball, Held) and behind_backboard(h.pos):
+            behind_ticks += 1
+        if record is not None:
+            record(s)
+    return shot_behind, behind_ticks, s.result
+
+
+def behind_backboard_drill(n: int = 60) -> dict:
+    """
+    Layups in front of vs behind the board (the model), and corner baseline
+    drives: does the driver ever take a shot from behind the board?
+    """
+    from shot import make_probability
+    out = {"layup in front (2.75 ft)": f"{100 * make_probability(2.75, 10, 0):.0f}%",
+           "layup behind the board (2.75 ft)": f"{100 * make_probability(2.75, 10, 0, behind_board=True):.0f}%"}
+    behind = shots = ticks = 0
+    ep = []
+    for seed in range(n):
+        shot_behind, t, result = baseline_drive(seed)
+        ticks += t
+        if shot_behind is not None:
+            shots += 1
+            behind += shot_behind
+        if result is not None:
+            ep.append(result.expected_points)
+    out["baseline drives: shots from behind the board"] = f"{behind}/{shots}"
+    out["seconds holding the ball behind the board (avg)"] = round(ticks / n / 10, 2)
+    out["expected points per baseline drive"] = round(float(np.mean(ep)), 2) if ep else None
+    return out
+
+
 if __name__ == "__main__":
     rows = []
     print("MOVEMENT")
@@ -393,6 +572,9 @@ if __name__ == "__main__":
     print(f"  closeout decision: {closeout_decision()}")
     print("\nBALL HANDLING (hands)")
     for fn in (steal_curve, ball_protection, crossover_risk, handler_vs_pressure, pass_by_defender):
+        print(f"  {fn.__name__}: {fn()}")
+    print("\nDRIBBLE MOVES (scripted)")
+    for fn in (drive_line, counter_timing, contained_choice, behind_backboard_drill):
         print(f"  {fn.__name__}: {fn()}")
     print("\nBENCHMARKS")
     for k, (v, src) in BENCHMARKS.items():

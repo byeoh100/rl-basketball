@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from state import HOOP, GameState, Held, Pass, PlayerState, Team, ball_position, distance_to_hoop
+from state import HOOP, GameState, Held, Pass, PlayerState, Team, ball_position, distance_to_hoop, has_beaten
 
 SCHEME_NAMES = ["tight man", "sagging man", "switch everything"]
 
@@ -45,7 +45,10 @@ class Scheme:
     screen: str                 # "over", "under", or "switch"
 
 
-SCHEMES = [Scheme(3.0, 3.5, 0.0, False, "over"),     # tight man stays home: no sagging
+# Tight man's on-ball cushion was calibrated on Day 6: with random reaction
+# times, 4.45 ft lets a driver with no moves get past a set defender ~35% of
+# the time (drills.drive_line). Isolation PPP was the held-out check.
+SCHEMES = [Scheme(4.45, 3.5, 0.0, False, "over"),    # tight man stays home: no sagging
            Scheme(5.0, 4.0, 0.70, True, "under"),
            Scheme(4.0, 3.5, 0.35, False, "switch")]
 CHASE_CUSHION_PER_FTS = 0.1     # extra cushion per ft/s of the man's speed...
@@ -112,7 +115,7 @@ def update_help(state: GameState, scheme: Scheme) -> None:
     if on_ball is None:
         d.helper = d.rotator = None
         return
-    beaten = distance_to_hoop(h.pos) < distance_to_hoop(on_ball.pos)
+    beaten = has_beaten(h, on_ball)
     if not (beaten and distance_to_hoop(h.pos) <= HELP_DISTANCE):
         d.helper = d.rotator = None
         return

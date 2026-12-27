@@ -80,6 +80,17 @@ class PlayerState:
     # across the front of his body.
     ball_hand: str = "right"
     crossover_until: int = -1
+    # Driving (Day 6): which side of his defender he's attacking ("left"/"right",
+    # as seen facing the rim), and how many counters he's used on this drive.
+    # None = not driving. Cleared whenever he doesn't have the ball.
+    drive_side: str | None = None
+    counters_used: int = 0
+    turned_corner: bool = False   # once his hip is past, he goes to the rim (latched: no going back to the line)
+    drive_start_tick: int = -1    # when this drive began (for "too long")
+    drive_best: float = 1e9       # closest he's gotten to the rim on this drive...
+    drive_best_tick: int = -1     # ...and when (for "stalled")
+    reset_to: np.ndarray | None = None   # backing out to reset: where to (then he attacks again)
+    planted: bool = False         # defender settled on his spot (stands still until it moves away)
     # Offense only (Day 3): which way to go around a defender in the way.
     # "inside" = the side toward the ball, "outside" = away from it,
     # None = whichever side the geometry suggests. Plays will set this (Day 4),
@@ -299,6 +310,29 @@ def ball_position(state: GameState) -> np.ndarray:
             return held_ball_position(state, state.players[h])
         case Pass(pos=p) | Loose(pos=p):
             return p
+
+
+# Backboard (Day 6). NBA: the board's face is 4 ft in from the baseline and 6 ft
+# wide; the rim's center is 5.25 ft from the baseline. Shots from BEHIND the
+# board (behind its plane, within its width plus a 1 ft margin) have to go
+# over/around it and are heavily penalized in the shot model.
+BACKBOARD_Y = 4.0
+BACKBOARD_HALF_WIDTH = 3.0
+BEHIND_BOARD_MARGIN = 1.0
+
+
+def behind_backboard(pos: np.ndarray) -> bool:
+    """Behind the board's plane and within its width (+ margin): the board is in the way."""
+    return pos[1] < BACKBOARD_Y and abs(pos[0] - HOOP[0]) <= BACKBOARD_HALF_WIDTH + BEHIND_BOARD_MARGIN
+
+
+BEATEN_MARGIN = 2.0   # ft: a driver has BEATEN his defender once he's this much closer to the rim
+                      # (the defender is trailing). Side by side, hip to hip, is not beaten. (Day 6)
+
+
+def has_beaten(driver: PlayerState, defender: PlayerState | None) -> bool:
+    """The driver is past his defender: at least BEATEN_MARGIN ft closer to the rim."""
+    return defender is None or distance_to_hoop(defender.pos) - distance_to_hoop(driver.pos) >= BEATEN_MARGIN
 
 
 def distance_to_hoop(pos: np.ndarray) -> float:

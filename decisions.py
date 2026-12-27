@@ -8,14 +8,19 @@ choices at decision points, built-in skills in between).
     decide_shot(state)           -> "forced" / "improvised" / None
     lane_is_open(state, a, b)    -> can a pass from a to b get through?
     pick_open_shooter(state, h)  -> a teammate to kick out to, or None
+    pick_drive_side(state, h)    -> "left" / "right"         (Day 6, placeholder)
+    should_counter(state, h)     -> change direction now?    (Day 6, placeholder)
+    contained_choice(state, h)   -> ("pull-up"|"pass"|"reset", receiver)  (Day 6, placeholder)
 """
 from __future__ import annotations
 
+import numpy as np
+
 from ball import pass_aim, point_segment_distance
 from shot import CONTEST_RANGE, LAYUP_RANGE, contest_gap, nearest_defender_gap
-from state import GameState, Held, PlayerState, Team, distance_to_hoop, is_three_pointer
+from state import (ARM_REACH, GameState, Held, PlayerState, Team, behind_backboard, distance_to_hoop,
+                   is_three_pointer, shoulders)
 
-PASS_LANE_CLEARANCE = 2.0    # ft: no defender's body (or most of his reach) on the lane
 RECEIVER_SPACE = 3.0         # ft: receiver not within a defender's reach (no contested catch)
 FORCED_SHOT_SECONDS = 1.5    # shoot no matter what with this little shot clock left
 
@@ -33,17 +38,23 @@ def decide_shot(state: GameState) -> str | None:
         return "forced"
     h = state.players[state.ball.holder]
     completely_open = contest_gap(state, h) > CONTEST_RANGE     # screened-off defenders don't count
-    good_spot = distance_to_hoop(h.pos) <= LAYUP_RANGE or is_three_pointer(h.pos)
+    good_spot = (distance_to_hoop(h.pos) <= LAYUP_RANGE and not behind_backboard(h.pos)) or is_three_pointer(h.pos)
     return "improvised" if completely_open and good_spot else None
 
 
 def lane_is_open(state: GameState, passer: PlayerState, receiver: PlayerState) -> bool:
-    """No defender near the passing lane, and the receiver isn't within a defender's reach."""
+    """
+    No defender's HANDS can reach the passing lane (Day 6: measured from each
+    shoulder with ARM_REACH, the same reach that deflects and intercepts passes),
+    and the receiver isn't within a defender's reach (no contested catch).
+    The old version measured from defenders' bodies (2 ft), which was written
+    before hands existed: passers threw into lanes the hands could cover.
+    """
     aim = pass_aim(passer, receiver)
     for d in state.players:
         if d.team is Team.DEFENSE:
-            dist, _ = point_segment_distance(d.pos, passer.pos, aim)
-            if dist < PASS_LANE_CLEARANCE:
+            reach = min(point_segment_distance(s, passer.pos, aim)[0] for s in shoulders(d))
+            if reach < ARM_REACH:
                 return False
     return nearest_defender_gap(state, aim) >= RECEIVER_SPACE
 
@@ -55,3 +66,55 @@ def pick_open_shooter(state: GameState, h: PlayerState) -> PlayerState | None:
         if nearest_defender_gap(state, s.pos) > CONTEST_RANGE and lane_is_open(state, h, s):
             return s
     return None
+
+
+# ---------------------------------------------------------------------------
+# Driving (Day 6). PLACEHOLDERS: plain rules, deliberately not tuned, so a
+# learned policy has room to beat them. The moves themselves are in moves.py.
+# ---------------------------------------------------------------------------
+OPEN_SIDE_MARGIN = 0.3       # ft: a defender this far off the line is "shading" a side
+MAX_COUNTERS = 1             # counters per drive
+
+
+def pick_drive_side(state: GameState, h: PlayerState) -> str:
+    """
+    Attack the open side: the side his defender ISN'T shading (he's always a
+    bit off the line from the handler to the rim). Dead center: the ball hand.
+    """
+    from moves import on_ball_defender, rim_frame
+    d = on_ball_defender(state, h)
+    if d is None:
+        return h.ball_hand
+    _, right = rim_frame(h)
+    lean = float(np.dot(d.pos - h.pos, right))        # + = defender is shading his right
+    if lean > OPEN_SIDE_MARGIN:
+        return "left"
+    if lean < -OPEN_SIDE_MARGIN:
+        return "right"
+    return h.ball_hand
+
+
+def should_counter(state: GameState, h: PlayerState) -> bool:
+    """Counter (cross over, go the other way) when cut off, once per drive."""
+    from moves import is_cut_off
+    return h.counters_used < MAX_COUNTERS and is_cut_off(state, h)
+
+
+PULL_UP_MIN_POINTS = 0.85    # contained: pull up if the shot from here is worth at least this
+
+
+def contained_choice(state: GameState, h: PlayerState) -> tuple[str, PlayerState | None]:
+    """
+    The drive is contained. In order:
+      1. pull up, if a shot from here is worth >= PULL_UP_MIN_POINTS expected points
+         (the shot model sees the angle, the contest, and the backboard);
+      2. pass to the most open teammate with a clear lane (a reset pass);
+      3. back out and reset.
+    """
+    from shot import shot_value_now
+    if shot_value_now(state, h) >= PULL_UP_MIN_POINTS:
+        return "pull-up", None
+    mates = [p for p in state.players if p.team is Team.OFFENSE and p is not h and lane_is_open(state, h, p)]
+    if mates:
+        return "pass", max(mates, key=lambda p: nearest_defender_gap(state, p.pos))
+    return "reset", None

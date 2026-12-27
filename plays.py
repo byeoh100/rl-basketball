@@ -33,12 +33,14 @@ from typing import Callable
 import numpy as np
 
 from ball import throw_pass
-from decisions import decide_shot, lane_is_open, pick_open_shooter
+from decisions import (contained_choice, decide_shot, lane_is_open, pick_drive_side, pick_open_shooter,
+                       should_counter)
 from defense import defender_of, defender_target
+from moves import counter, drive_target, is_contained, reset_done, start_drive, start_reset, track_drive
 from physics import stagger_reactions
 from shot import LAYUP_RANGE, nearest_defender_gap, start_shot
 from state import (HOOP, PLAYERS_PER_TEAM, TICK_SECONDS, DefenseState, GameState, Held, PlayState,
-                   PlayerState, Team, distance_to_hoop, is_three_pointer)
+                   PlayerState, Team, behind_backboard, distance_to_hoop, is_three_pointer)
 
 PLAY_NAMES = ["pick and roll left", "pick and roll right", "pick and pop left", "pick and pop right",
               "give and go inside", "give and go outside", "isolation"]
@@ -87,8 +89,42 @@ def holder(state: GameState) -> PlayerState | None:
 
 
 def drive(p: PlayerState) -> None:
-    """Head for the rim, stopping just short of it."""
+    """Off the ball (a cutter): head for the rim, stopping just short of it."""
     p.target = HOOP + np.array([0.0, 1.5])
+
+
+def attack(state: GameState, h: PlayerState) -> None:
+    """
+    With the ball (Day 6): drive on a line past his defender. The choices
+    (which side, when to counter, what to do when contained) are decision
+    points; the moves are skills.
+    """
+    if state.shot is not None:
+        return                                                     # he's shooting: no drive
+    if h.reset_to is not None:                                     # backing out to reset
+        if reset_done(h):
+            h.reset_to = None
+        else:
+            h.target = drive_target(state, h)
+            return
+    if h.drive_side is None:
+        start_drive(state, h, pick_drive_side(state, h))          # decision point: which side
+    else:
+        track_drive(state, h)
+        if should_counter(state, h):                               # decision point: change direction?
+            counter(state, h)
+        elif is_contained(state, h):                               # decision point: contained, now what?
+            choice, receiver = contained_choice(state, h)
+            if choice == "pull-up":
+                start_shot(state, tag="improvised")
+                return
+            if choice == "pass":
+                state.events.append(f"t={state.tick/10:.1f} {h.player_id} is contained: passes out")
+                throw_pass(state, receiver.player_id)
+                state.play.broke_down = True                       # whoever catches it runs isolation
+                return
+            start_reset(state, h)
+    h.target = drive_target(state, h)
 
 
 def hold_spots(state: GameState, *exclude: PlayerState) -> None:
@@ -99,8 +135,9 @@ def hold_spots(state: GameState, *exclude: PlayerState) -> None:
 
 
 def finish_at_rim(state: GameState, p: PlayerState) -> bool:
-    """The designed finish: a layup once he's in layup range."""
-    if holder(state) is p and state.shot is None and distance_to_hoop(p.pos) <= LAYUP_RANGE:
+    """The designed finish: a layup once he's in layup range, in FRONT of the backboard."""
+    if holder(state) is p and state.shot is None and distance_to_hoop(p.pos) <= LAYUP_RANGE \
+            and not behind_backboard(p.pos):
         start_shot(state, tag="designed")
         return True
     return False
@@ -198,7 +235,7 @@ def isolation_fallback(state: GameState) -> None:
     hold_spots(state, h)
     if finish_at_rim(state, h) or kick_out(state, h):
         return
-    drive(h)
+    attack(state, h)
 
 
 # ---------------------------------------------------------------------------
@@ -261,9 +298,9 @@ def pick_play(side: str, finish: str) -> Play:
                 return
             if kick_out(state, h):                                # decision point: kick out
                 return
-            drive(h)
+            attack(state, h)
         elif holder(state) is s and finish == "roll":
-            finish_at_rim(state, s) or drive(s)
+            finish_at_rim(state, s) or attack(state, s)
 
     return Play(f"pick and {finish} {side}", setup, [
         Phase("set screen", set_screen, screen_is_set, limit=3.0),
@@ -309,7 +346,7 @@ def give_and_go(cut_side: str) -> Play:
             if past and distance_to_hoop(c.pos) < 15 and lane_is_open(state, r, c):   # decision point
                 throw_pass(state, c.player_id)
         elif holder(state) is c:
-            finish_at_rim(state, c)
+            finish_at_rim(state, c) or attack(state, c)
 
     def cutter_had_his_chance(state):
         return state.play.phase == 1 and (state.play.phase_time >= GO_WINDOW or holder(state) is P(state, "cutter"))
@@ -333,7 +370,7 @@ def isolation() -> Play:
         d = P(state, "driver")
         hold_spots(state, d)
         if holder(state) is d and not (finish_at_rim(state, d) or kick_out(state, d)):
-            drive(d)
+            attack(state, d)
 
     return Play("isolation", setup, [Phase("drive and kick", drive_and_kick, lambda st: False, limit=8.0)])
 
@@ -358,4 +395,6 @@ def play_possession(play_id: int, seed: int, scheme_id: int | None = None, recor
         if record:
             label = "shooting" if state.shot is not None else type(state.ball).__name__
             frames.append(poser(state.players, state, f"ball: {label}"))
+    if record and frames:
+        frames += poser.shot_flight(state, frames[-1])        # drawing only: the ball's flight to the rim
     return (state, frames) if record else state
