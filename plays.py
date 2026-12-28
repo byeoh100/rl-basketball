@@ -35,12 +35,12 @@ import numpy as np
 from ball import throw_pass
 from decisions import (contained_choice, decide_shot, lane_is_open, pick_drive_side, pick_open_shooter,
                        should_counter)
-from defense import defender_of, defender_target
+from defense import SCHEMES, defender_of, defender_target
 from moves import counter, drive_target, is_contained, reset_done, start_drive, start_reset, track_drive
 from physics import stagger_reactions
 from shot import LAYUP_RANGE, nearest_defender_gap, start_shot
-from state import (HOOP, PLAYERS_PER_TEAM, TICK_SECONDS, DefenseState, GameState, Held, PlayState,
-                   PlayerState, Team, behind_backboard, distance_to_hoop, is_three_pointer)
+from state import (COURT_WIDTH, HALF_COURT_LENGTH, HOOP, PLAYERS_PER_TEAM, TICK_SECONDS, DefenseState, GameState,
+                   Held, PlayState, PlayerState, Team, behind_backboard, distance_to_hoop, is_three_pointer)
 
 PLAY_NAMES = ["pick and roll left", "pick and roll right", "pick and pop left", "pick and pop right",
               "give and go inside", "give and go outside", "isolation"]
@@ -56,23 +56,56 @@ GO_WINDOW = 1.5         # s: the give-and-go cutter's window before improvised s
 # Setting up a possession
 # ---------------------------------------------------------------------------
 
-def new_possession(play_id: int, seed: int, scheme_id: int | None = None) -> GameState:
-    """Neutral formation; the defense picks a scheme and sets up first; then the play is called."""
+def set_up_possession(seed: int, scheme_id: int | None = None, position_jitter: float = 0.0,
+                      cushion_spread: float = 0.0, sag_spread: float = 0.0,
+                      off_ball_spread: float = 0.0) -> GameState:
+    """
+    Neutral formation; the defense picks a scheme and sets up. No play yet:
+    the coach environment looks at this state BEFORE it calls the play.
+    Variation (coach env, Dec 27; all off by default, so old seeds replay exactly):
+      position_jitter  each offensive player starts up to this many ft from his spot
+      cushion_spread   this possession's on-ball cushion = scheme value +/- this (uniform)
+      sag_spread       this possession's off-ball sag = scheme value +/- this, kept in [0, 1]
+      off_ball_spread  this possession's off-ball cushion = scheme value +/- this ft
+    """
     rng = np.random.default_rng(seed)
     if scheme_id is None:
         scheme_id = int(rng.integers(3))          # version 1: the defense picks at random
-    players = [PlayerState(i, Team.OFFENSE, np.array(FORMATION[i]), np.zeros(2))
-               for i in range(PLAYERS_PER_TEAM)]
+    spots = [np.array(FORMATION[i], dtype=float) for i in range(PLAYERS_PER_TEAM)]
+    if position_jitter > 0:
+        for i, spot in enumerate(spots):
+            angle, r = rng.uniform(0, 2 * np.pi), position_jitter * np.sqrt(rng.uniform())   # uniform in a disc
+            spots[i] = np.clip(spot + r * np.array([np.cos(angle), np.sin(angle)]),
+                               [1.0, 1.0], [COURT_WIDTH - 1.0, HALF_COURT_LENGTH - 1.0])
+    players = [PlayerState(i, Team.OFFENSE, spots[i], np.zeros(2)) for i in range(PLAYERS_PER_TEAM)]
     assignments = {PLAYERS_PER_TEAM + i: i for i in range(PLAYERS_PER_TEAM)}
     players += [PlayerState(d, Team.DEFENSE, players[o].pos.copy(), np.zeros(2)) for d, o in assignments.items()]
-    state = GameState(players=players, ball=Held(holder=0), play=PlayState(play_id),
-                      defense=DefenseState(scheme_id=scheme_id, assignments=assignments), rng=rng)
+    defense = DefenseState(scheme_id=scheme_id, assignments=assignments)
+    if cushion_spread > 0 or sag_spread > 0 or off_ball_spread > 0:
+        base = SCHEMES[scheme_id]
+        defense.on_ball_distance = float(base.on_ball_distance + rng.uniform(-cushion_spread, cushion_spread))
+        defense.max_sag = float(np.clip(base.max_sag + rng.uniform(-sag_spread, sag_spread), 0.0, 1.0))
+        defense.cushion = float(max(1.5, base.cushion + rng.uniform(-off_ball_spread, off_ball_spread)))
+    state = GameState(players=players, ball=Held(holder=0), play=PlayState(-1),
+                      defense=defense, rng=rng)
     for p in players:
         if p.team is Team.DEFENSE:
             p.pos = defender_target(state, p)     # the defense sets up before the play is called
         p.target = p.pos.copy()
     stagger_reactions(state)
+    return state
+
+
+def call_play(state: GameState, play_id: int) -> None:
+    """The coach's decision: start play `play_id` on a possession that's set up."""
+    state.play = PlayState(play_id)
     PLAYS[play_id].start(state)
+
+
+def new_possession(play_id: int, seed: int, scheme_id: int | None = None) -> GameState:
+    """A possession with the play already called (drills, demos, tests)."""
+    state = set_up_possession(seed, scheme_id)
+    call_play(state, play_id)
     return state
 
 
@@ -287,7 +320,7 @@ def pick_play(side: str, finish: str) -> Play:
         h, s = P(state, "handler"), P(state, "screener")
         hold_spots(state, h, s)
         s.target = roll_spot if finish == "roll" else pop_spot
-        if holder(state) is h:
+        if holder(state) is h and state.shot is None:            # mid-shot: no passing (Dec 27 bug)
             if finish_at_rim(state, h):
                 return
             ready = distance_to_hoop(s.pos) < 8 if finish == "roll" else is_three_pointer(s.pos)
@@ -323,6 +356,8 @@ def give_and_go(cut_side: str) -> Play:
         hold_spots(state, c)
         if holder(state) is not c or "receiver" in state.play.roles:
             return
+        if state.shot is not None:
+            return                                                # mid-shot: no passing
         mates = [p for p in state.players if p.team is Team.OFFENSE and p is not c]
         options = [p for p in mates if lane_is_open(state, c, p)]
         if not options:
@@ -340,7 +375,7 @@ def give_and_go(cut_side: str) -> Play:
         drive(c)
         f.target = TOP                                            # cut and fill: keep a safe outlet up top
         r.target = r.pos.copy()
-        if holder(state) is r:
+        if holder(state) is r and state.shot is None:            # mid-shot: no passing
             d = defender_of(state, c.player_id)
             past = distance_to_hoop(c.pos) < distance_to_hoop(d.pos) or distance_to_hoop(c.pos) < 12
             if past and distance_to_hoop(c.pos) < 15 and lane_is_open(state, r, c):   # decision point

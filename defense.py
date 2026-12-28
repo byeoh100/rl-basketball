@@ -27,7 +27,7 @@ Design decisions:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -77,6 +77,16 @@ def defender_of(state: GameState, offensive_id: int) -> PlayerState | None:
     """The defender assigned to this offensive player (None if nobody guards him, as in drills)."""
     d = next((d for d, o in state.defense.assignments.items() if o == offensive_id), None)
     return None if d is None else state.players[d]
+
+
+def active_scheme(state: GameState) -> Scheme:
+    """The scheme as THIS possession plays it: the table's values, with any per-possession draws applied."""
+    base = SCHEMES[state.defense.scheme_id]
+    d = state.defense
+    return replace(base,
+                   on_ball_distance=base.on_ball_distance if d.on_ball_distance is None else d.on_ball_distance,
+                   cushion=base.cushion if d.cushion is None else d.cushion,
+                   max_sag=base.max_sag if d.max_sag is None else d.max_sag)
 
 
 def ball_you_man(state: GameState, man: PlayerState, scheme: Scheme) -> np.ndarray:
@@ -172,7 +182,7 @@ def defender_target(state: GameState, p: PlayerState) -> np.ndarray:
     pause). Also sets p.match_vel: guarding a man, he mirrors that man's velocity;
     helping or closing out, he sprints to a spot instead.
     """
-    scheme = SCHEMES[state.defense.scheme_id]
+    scheme = active_scheme(state)
     d = state.defense
     man = guarded_man(state, p)                                   # a rotator covers the helper's man
     p.match_vel = p.match_dir = None
@@ -193,6 +203,6 @@ def defense_tick(state: GameState) -> None:
     """Team-level reads every tick: help and screens. Individual targets go through the reaction pause."""
     if state.done:
         return
-    scheme = SCHEMES[state.defense.scheme_id]
+    scheme = active_scheme(state)
     update_help(state, scheme)
     update_screens(state, scheme)

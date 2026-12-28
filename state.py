@@ -165,6 +165,13 @@ class DefenseState:
     """
     scheme_id: int
     assignments: dict[int, int]   # defender id -> offensive player they guard (switches change it)
+    # This possession's own scheme settings (coach env, Dec 27): drawn around
+    # the scheme's values so schemes overlap at the edges. Stored HERE, not in
+    # the global SCHEMES table, so the state still fully describes the
+    # possession (pause/resume and replays stay exact). None = the scheme's value.
+    on_ball_distance: float | None = None
+    cushion: float | None = None          # off-ball cushion
+    max_sag: float | None = None
     # Help defense (Day 4): who left his man to stop a drive, and who rotated
     # over to cover the helper's man. Part of the state: a paused possession
     # must remember who is helping.
