@@ -134,12 +134,14 @@ def lead_point(passer_pos: np.ndarray, receiver_pos: np.ndarray, receiver_vel: n
     return aim
 
 
-def pass_aim(passer, receiver) -> np.ndarray:
+def pass_aim(passer, receiver, origin: np.ndarray | None = None) -> np.ndarray:
     """
     Where to throw: lead the receiver, but never past the spot he's heading to
     (he stops there) and never off the court (he can't run out of bounds).
+    `origin` is where the ball leaves from (the passer's hand); defaults to his body.
     """
-    aim = lead_point(passer.pos, receiver.pos, receiver.vel)
+    origin = passer.pos if origin is None else origin
+    aim = lead_point(origin, receiver.pos, receiver.vel)
     if receiver.target is not None and \
             np.linalg.norm(aim - receiver.pos) > np.linalg.norm(receiver.target - receiver.pos):
         aim = receiver.target.copy()
@@ -151,10 +153,11 @@ def throw_pass(state: GameState, receiver: int) -> None:
     assert state.shot is None, "a shooter in his release is committed: no passing"
     passer = state.players[state.ball.holder]
     target = state.players[receiver]
-    release = held_ball_position(state, passer)        # the ball leaves from his hand
-    aim = pass_aim(passer, target)
-    direction = aim - passer.pos
-    direction /= np.linalg.norm(direction)
+    release = held_ball_position(state, passer)        # the ball leaves from his hand...
+    aim = pass_aim(passer, target, origin=release)
+    direction = aim - release                          # ...and is aimed from there too (it used to be aimed
+    norm = float(np.linalg.norm(direction))            # from his body center and miss by up to 1.26 ft)
+    direction = direction / norm if norm > 1e-9 else np.array([0.0, 1.0])
     state.ball = Pass(passer=passer.player_id, target=receiver,
                       pos=release.copy(), vel=direction * PASS_SPEED,
                       thrown_tick=state.tick)

@@ -29,7 +29,7 @@ from __future__ import annotations
 import numpy as np
 
 from state import (COURT_WIDTH, HALF_COURT_LENGTH, HOOP, TICK_SECONDS, GameState, Held, Loose,
-                   PlayerState, Team, ball_position)
+                   PlayerState, Team, ball_position, guarded_man)
 
 # ---------------------------------------------------------------------------
 # Tunable numbers. Grouped here so experiments can change them in one place
@@ -253,7 +253,7 @@ def update_facing(state: GameState) -> None:
                 # reset keeps facing the rim too (a retreat dribble), instead of
                 # turning his back on his defender (Day 6).
                 to_hoop = HOOP - p.pos
-                p.facing = to_hoop / np.linalg.norm(to_hoop)
+                p.facing = to_hoop / max(float(np.linalg.norm(to_hoop)), 1e-9)
             continue
         far = p.target is not None and np.linalg.norm(p.target - p.pos) > TURN_AND_RUN_DISTANCE
         if p.match_vel is None or far:
@@ -263,7 +263,7 @@ def update_facing(state: GameState) -> None:
             else:
                 p.facing = running
         else:
-            man = state.players[state.defense.assignments[p.player_id]]
+            man = guarded_man(state, p)
             d = man.pos - p.pos
             p.facing = d / np.linalg.norm(d) if np.linalg.norm(d) > 1e-6 else p.facing
 
@@ -370,13 +370,16 @@ def update_defender_targets(state: GameState, choose_target=None) -> None:
                 # reads his man's SPEED along it every tick: a man slowing down or
                 # stopping is easy to see; a change of direction (a cut) still has
                 # to wait for the next decision.
-                man = state.players[state.defense.assignments[p.player_id]]
+                man = guarded_man(state, p)
                 if p.match_dir is not None:
                     p.match_vel = p.match_dir * max(0.0, float(np.dot(man.vel, p.match_dir)))
                 p.target = p.target + p.match_vel * TICK_SECONDS   # his spot moves with his man
             continue
         p.target = choose_target(state, p)
-        p.decision_timer = next_reaction(state)
+        # The countdown runs on the ticks BETWEEN reads, so a draw of n ticks
+        # means waiting n - 1 more ticks. (Setting it to n was an off-by-one
+        # from Day 3: reads really came every 0.3 s on average, not 0.2.)
+        p.decision_timer = next_reaction(state) - 1
         p.last_decision_tick = state.tick
 
 
@@ -402,8 +405,8 @@ def update_planted(state: GameState) -> None:
         if p.team is not Team.DEFENSE or p.target is None:
             p.planted = False
             continue
-        man_id = state.defense.assignments.get(p.player_id)
-        man_speed = float(np.linalg.norm(state.players[man_id].vel)) if man_id is not None else 0.0
+        man = guarded_man(state, p)
+        man_speed = float(np.linalg.norm(man.vel)) if man is not None else 0.0
         off_spot = float(np.linalg.norm(p.target - p.pos))
         if p.planted:
             if off_spot > PLANT_RELEASE or man_speed >= PLANT_MAN_SPEED:

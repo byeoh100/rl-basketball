@@ -94,6 +94,7 @@ def counter(state: GameState, h: PlayerState) -> None:
     side = "left" if h.drive_side == "right" else "right"
     h.drive_side = side
     h.counters_used += 1
+    h.drive_start_tick = h.drive_best_tick = state.tick    # a counter starts a fresh attack
     start_crossover(state, h, outside_hand(side), " (counter)")
 
 
@@ -156,6 +157,8 @@ def is_contained(state: GameState, h: PlayerState) -> bool:
     """
     if h.drive_side is None or h.turned_corner or h.reset_to is not None:
         return False
+    if state.tick < h.crossover_until:
+        return False        # mid-crossover (a counter): let the move finish before judging the drive
     d = on_ball_defender(state, h)
     if is_beaten(h, d):
         return False
@@ -177,6 +180,9 @@ def start_reset(state: GameState, h: PlayerState) -> None:
     """
     rel = h.pos - HOOP
     radius = min(float(np.linalg.norm(rel)) + RESET_DISTANCE, RESET_MAX_RADIUS)
+    rel = np.array([rel[0], max(rel[1], 0.0)])               # behind the rim: keep his SIDE of the court
+    # (arctan2 behind the rim on the left gave about -2.7 rad, which the clip
+    # below turned into the RIGHT side: he reset across the backboard)
     theta = float(np.arctan2(rel[1], rel[0]))
     lo = float(np.arcsin(min(1.0, RESET_UP / radius)))
     theta = float(np.clip(theta, lo, np.pi - lo))            # stay in front of the rim, out toward the arc

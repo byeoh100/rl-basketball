@@ -31,7 +31,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from state import HOOP, GameState, Held, Pass, PlayerState, Team, ball_position, distance_to_hoop, has_beaten
+from state import (HOOP, GameState, Held, Pass, PlayerState, Team, ball_position, distance_to_hoop, guarded_man,
+                   has_beaten)
 
 SCHEME_NAMES = ["tight man", "sagging man", "switch everything"]
 
@@ -45,10 +46,12 @@ class Scheme:
     screen: str                 # "over", "under", or "switch"
 
 
-# Tight man's on-ball cushion was calibrated on Day 6: with random reaction
-# times, 4.45 ft lets a driver with no moves get past a set defender ~35% of
-# the time (drills.drive_line). Isolation PPP was the held-out check.
-SCHEMES = [Scheme(4.45, 3.5, 0.0, False, "over"),    # tight man stays home: no sagging
+# Tight man's on-ball cushion, calibrated on Day 6 (after the reaction-timer
+# fix): with random reaction times, 3.0 ft lets a driver with no moves get
+# past a set defender 32% of the time (95% range 28-36%, drills.drive_line,
+# 480 drives); target ~35%. Isolation PPP is the held-out check. (Before the
+# timer fix, defenders were secretly 0.1 s slower and it took 4.45 ft.)
+SCHEMES = [Scheme(3.0, 3.5, 0.0, False, "over"),    # tight man stays home: no sagging
            Scheme(5.0, 4.0, 0.70, True, "under"),
            Scheme(4.0, 3.5, 0.35, False, "switch")]
 CHASE_CUSHION_PER_FTS = 0.1     # extra cushion per ft/s of the man's speed...
@@ -171,13 +174,11 @@ def defender_target(state: GameState, p: PlayerState) -> np.ndarray:
     """
     scheme = SCHEMES[state.defense.scheme_id]
     d = state.defense
-    man = man_of(state, p)
+    man = guarded_man(state, p)                                   # a rotator covers the helper's man
     p.match_vel = p.match_dir = None
     if d.helper == p.player_id and isinstance(state.ball, Held):
         driver = state.players[state.ball.holder]
         return toward(driver.pos, HOOP, 3.0)                     # step in front of the driver
-    if d.rotator == p.player_id and d.helper is not None:
-        man = man_of(state, state.players[d.helper])              # cover the helper's man
     if isinstance(state.ball, Pass) and state.ball.target == man.player_id:
         return toward(man.pos, HOOP, CLOSEOUT_GAP)                # close out on the pass
     p.match_vel = man.vel.copy()                                  # mirror him

@@ -330,6 +330,21 @@ BEATEN_MARGIN = 2.0   # ft: a driver has BEATEN his defender once he's this much
                       # (the defender is trailing). Side by side, hip to hip, is not beaten. (Day 6)
 
 
+def guarded_man(state: "GameState", defender: PlayerState) -> PlayerState | None:
+    """
+    Who this defender is guarding RIGHT NOW: normally his assigned man, but a
+    rotator covers the helper's man. One definition shared by defense.py and
+    physics.py (they used to disagree: the rotator's target followed the
+    helper's man while his facing, tracking and planting followed his own).
+    """
+    d = state.defense
+    if d.rotator == defender.player_id and d.helper is not None:
+        man_id = d.assignments.get(d.helper)
+    else:
+        man_id = d.assignments.get(defender.player_id)
+    return None if man_id is None else state.players[man_id]
+
+
 def has_beaten(driver: PlayerState, defender: PlayerState | None) -> bool:
     """The driver is past his defender: at least BEATEN_MARGIN ft closer to the rim."""
     return defender is None or distance_to_hoop(defender.pos) - distance_to_hoop(driver.pos) >= BEATEN_MARGIN

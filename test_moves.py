@@ -146,3 +146,74 @@ def test_reset_from_the_baseline_goes_up_the_floor_not_out_of_bounds():
     start_reset(s, h)
     x, y = h.reset_to
     assert y >= 5.25 + 4.0 - 1e-6 and 3.0 < x < 47.0
+
+
+def test_defenders_read_every_0_2_seconds_on_average():
+    """The timer must produce the drawn gap (1/2/3 ticks), not one tick more (Day 3 off-by-one)."""
+    s, h, d = handler_vs((25.0, 26.0))
+    from sim import tick
+    gaps, last = [], d.last_decision_tick
+    for k in range(400):
+        h.target = np.array([15.0 if (k // 15) % 2 == 0 else 35.0, 30.0])
+        tick(s)
+        if s.done:
+            break
+        if d.last_decision_tick != last:
+            gaps.append(d.last_decision_tick - last)
+            last = d.last_decision_tick
+    assert set(gaps) <= {1, 2, 3} and 1.8 < np.mean(gaps) < 2.2
+
+
+def test_pass_is_aimed_from_the_hand():
+    from ball import pass_aim, throw_pass
+    from state import held_ball_position
+    s = drills.mini_game({0: (25.0, 30.0), 1: (5.0, 30.0)}, {5: ((40.0, 40.0), 0)}, holder=0)
+    release = held_ball_position(s, s.players[0]).copy()
+    aim = pass_aim(s.players[0], s.players[1], origin=release)
+    throw_pass(s, 1)
+    to_aim = (aim - release) / np.linalg.norm(aim - release)
+    assert np.allclose(s.ball.vel / np.linalg.norm(s.ball.vel), to_aim)
+
+
+def test_close_defender_does_not_block_a_pass_thrown_away_from_him():
+    from decisions import lane_is_open
+    # handler at (25, 30) facing the rim; defender right in front; teammate behind him up the floor
+    s = drills.mini_game({0: (25.0, 30.0), 1: (25.0, 44.0)}, {5: ((25.0, 27.5), 0)}, holder=0)
+    s.players[0].facing = np.array([0.0, -1.0])
+    s.players[2].facing = np.array([0.0, 1.0])
+    assert lane_is_open(s, s.players[0], s.players[1])
+    # ...but a pass straight through him is blocked
+    s2 = drills.mini_game({0: (25.0, 30.0), 1: (25.0, 15.0)}, {5: ((25.0, 27.5), 0)}, holder=0)
+    s2.players[0].facing = np.array([0.0, -1.0])
+    assert not lane_is_open(s2, s2.players[0], s2.players[1])
+
+
+def test_rotator_tracks_the_man_he_rotated_to():
+    from state import guarded_man
+    from plays import new_possession
+    s = new_possession(6, 0, 1)
+    helper, rotator = 5, 6
+    s.defense.helper, s.defense.rotator = helper, rotator
+    assert guarded_man(s, s.players[rotator]) is s.players[s.defense.assignments[helper]]
+    assert guarded_man(s, s.players[7]) is s.players[s.defense.assignments[7]]
+
+
+def test_counter_is_not_cut_short_by_the_contained_check():
+    from moves import is_contained, track_drive
+    s, h, _ = handler_vs((25.0, 26.5))
+    start_drive(s, h, "right")
+    track_drive(s, h)
+    s.tick += 4
+    counter(s, h)                       # crossover running
+    s.tick += 2
+    assert not is_contained(s, h)       # mid-crossover: not judged
+    s.tick += 2
+    assert not is_contained(s, h)       # fresh attack after the counter: stall clock restarted
+
+
+def test_reset_from_behind_the_rim_stays_on_his_side():
+    from moves import start_reset
+    for x, side in ((20.0, -1), (30.0, 1)):
+        s, h, _ = handler_vs((40.0, 40.0), holder_xy=(x, 3.0))
+        start_reset(s, h)
+        assert np.sign(h.reset_to[0] - 25.0) == side

@@ -1,8 +1,9 @@
 # rl-basketball: project notes
 
-Last updated Dec 26, 2026. Repo: https://github.com/byeoh100/rl-basketball
+Last updated Dec 27, 2026. Repo: https://github.com/byeoh100/rl-basketball
 - **Committed:** main @ `db492f6` (through Day 5, hands).
-- **Not committed yet:** everything from Day 6 (dribble moves, calibration, backboard, contained instinct, shot animation, feet) is in `dribble-moves-stage1.zip`: 37 files changed or new since `db492f6`, 64 tests passing.
+- **Not committed yet:** Day 6 (dribble moves, calibration, backboard, contained instinct, shot animation, feet) plus the fixes for the six serious bugs an outside audit found (Dec 26). 70 tests passing.
+- **Pivot (Dec 26):** physics is frozen. Remaining time goes to the interview topics, through a small "play-calling coach" project built on the sim (section 7).
 
 Study plan doc: https://claude.ai/artifact/1ZBrL6M3yrbzv5USyzUiF2
 
@@ -84,7 +85,7 @@ Flat layout: every `.py` file is in the repo root.
 - "Arrive" steering: speed = min(max, 0.8·√(2·decel·d), d/tick). The last term stops the vibration.
 - Avoidance looks 0.5 s ahead (at least 5 ft). Offense avoids everyone; defenders avoid teammates, and avoid offense only when going over or under a screen.
 - Collisions use inverse mass; a set player (under 2 ft/s) is immovable.
-- **Reaction time (Day 6, random):** each time a defender re-reads the court, his next read comes after 0.1, 0.2 or 0.3 s (chances 25/50/25%, mean 0.2 s), drawn from the game's RNG. In between he keeps tracking his man's speed along his current direction; a cut waits for the next read.
+- **Reaction time (Day 6, random):** each time a defender re-reads the court, his next read comes after 0.1, 0.2 or 0.3 s (chances 25/50/25%, mean 0.2 s), drawn from the game's RNG. In between he keeps tracking his man's speed along his current direction; a cut waits for the next read. (An off-by-one from Day 3 made every read one tick late, so the real mean was 0.3 s until the audit fix.)
 - Mirroring: desired velocity = the man's velocity plus a correction of 4 times the position error.
 - **Close-enough zone (Day 6):** a defender within 0.5 ft of his spot, whose man is under 1 ft/s, plants and stands still; he moves again once the spot is more than 1 ft away or his man moves.
 - Facing: offense faces where it's running; a shooter, or a handler backing out to reset, faces the rim; a defender in his stance faces his man; a sprinting defender faces his target.
@@ -94,7 +95,7 @@ Flat layout: every `.py` file is in the repo root.
 - The dribbled ball is 1.2 ft to the side and 0.4 ft in front (by the hip). The shot gather is centered 1 ft in front.
 
 **Ball (`ball.py`):**
-- Passes travel at 40 ft/s, leave from the passer's hand, and lead the receiver (8 iterations, never past his target).
+- Passes travel at 40 ft/s, leave from the passer's hand and are aimed from it, and lead the receiver (8 iterations, never past his target).
 - Hazard rate while the ball is within a defender's hands: 8 touches per second of exposure, split 25% interceptions / 75% deflections, and only after the defender has reacted. A pass thrown straight into a body is always intercepted.
 - Contested catch: a reacted defender's hand can reach the catch point.
 - A deflection keeps half the speed and turns up to ±60°. The deflector is blocked for the reaction time. Loose-ball friction is 15 ft/s².
@@ -108,10 +109,10 @@ Flat layout: every `.py` file is in the repo root.
 - Expected points are recorded as well as sampled points (variance reduction).
 
 **Defense (`defense.py`):** three schemes.
-- Tight man: **4.45 ft on-ball cushion** (calibrated on Day 6, was 3), no sag, goes over screens.
+- Tight man: **3.0 ft on-ball cushion** (recalibrated after the timer fix: 32% get-past, 95% range 28-36%; it had been inflated to 4.45 ft to compensate for the slow defenders), no sag, goes over screens.
 - Sagging man: 5 ft cushion, sags 0.7 toward help, helps, goes under screens.
 - Switch everything: 4 ft cushion, 0.35 sag, switches with a 1.5 s cooldown.
-- Help: a driver within 10 ft who has *beaten* his man (`has_beaten`, see below) draws the nearest helper; the next nearest rotates.
+- Help: a driver within 10 ft who has *beaten* his man (`has_beaten`, see below) draws the nearest helper; the next nearest rotates. `state.guarded_man` is the single definition of who a defender is guarding (a rotator covers the helper's man).
 - Closeouts stop 2.5 ft short of the shooter (but the receiver's defender then settles at the scheme's on-ball cushion).
 
 **Dribble moves (`moves.py`, Day 6, skills):**
@@ -119,9 +120,9 @@ Flat layout: every `.py` file is in the repo root.
 - **Beaten (`state.has_beaten`):** the driver is at least 2 ft closer to the rim than his defender (trailing, not hip to hip). Used for turning the corner, the help trigger, and drills.
 - **Turning the corner:** once he's beaten his man, he goes to the rim and stays on that path (latched).
 - **Cut off:** the defender is within 3 ft, ahead, and his center is within 2 ft of the driving line.
-- **Counter:** cross over and attack the other side.
+- **Counter:** cross over and attack the other side; it restarts the drive's clocks, and the contained check waits until the crossover finishes.
 - **Contained** (any one): stalled (no 0.5 ft of progress toward the rim in 0.5 s), out of room (within 3 ft of a sideline or the baseline, or about to go behind the board), or 1.5 s without getting past.
-- **Reset:** back out 5 ft toward the arc (never toward the baseline or a sideline, at most 30 ft out), facing the rim, then attack again with a fresh side choice.
+- **Reset:** back out 5 ft toward the arc on his own side of the court (never toward the baseline or a sideline, at most 30 ft out), facing the rim, then attack again with a fresh side choice.
 
 **Plays (`plays.py`):**
 - 5-out formation: top, both wings, both corners.
@@ -132,14 +133,14 @@ Flat layout: every `.py` file is in the repo root.
 
 **Decisions (`decisions.py`, placeholders, deliberately plain):**
 - Forced shot at 1.5 s left on the clock. Improvised shot when open by more than 6 ft at a layup (in front of the board) or a three.
-- **Pass lanes (Day 6, hands):** a lane is open only if no defender's hand can reach it (2.5 ft from either shoulder to the pass path), and the receiver has 3 ft of space.
+- **Pass lanes (Day 6, hands):** a lane is open only if no defender's hand can reach it (2.5 ft from either shoulder to the pass path from the passer's *hand*; shoulders behind the release don't count), and the receiver has 3 ft of space.
 - **Drive side:** the side the defender isn't shading (more than 0.3 ft off the line); if he's dead center, the ball hand.
 - **Counter:** when cut off, at most once per drive.
 - **Contained choice:** (1) pull up if a shot from here is worth at least 0.85 expected points; (2) otherwise pass to the most open teammate with an open lane (the play then counts as broken down); (3) otherwise reset.
 
 **Drawing (`render.py`):** bodies, arms (running swing, defenders' arms out, reaching for a ball in range), feet (alternate when running, shuffle open and close when sliding, stance when still), the ball (under the body while dribbling; crossover shrinks and peeks out the front), the backboard, and the shot flight (arc, then "+2"/"+3" with a rim flash, or "miss" off the rim). Drawing never changes the sim.
 
-## 6. Current numbers (Dec 24, final Day 6 build)
+## 6. Current numbers (Dec 27, after the audit fixes)
 
 **Drills vs. NBA:**
 
@@ -147,47 +148,57 @@ Flat layout: every `.py` file is in the repo root.
 |---|---|---|
 | 3/4-court sprint | 3.3 s | 3.3 ± 0.1 s |
 | Lane agility | 11.1 s | 11.0-11.5 s |
-| Catch-and-shoot 3P (with closeout) | 35.4% | 37.4% (2024-25) |
-| Pull-up 3P | 29.7% | 33.3% (2022-23) |
-| Drives ending in a pass | 89% | ~43-51% |
-| Steals (play matrix) | 7.0% strips + 4.0% interceptions + 1.1% recoveries | ~8 steals per 100 possessions |
-| Isolation points per possession, driver finishes himself (held-out check, never tuned) | 0.86 at calibration time, vs tight man | ~0.91-0.94 league average |
+| Catch-and-shoot 3P (with closeout) | 33.5% | 37.4% (2024-25) |
+| Pull-up 3P | 27.3% | 33.3% (2022-23) |
+| Drives ending in a pass | 85% (**unreliable metric**, see section 7) | ~43-51% |
+| Isolation points per possession, driver finishes himself (held-out check, never tuned) | **0.56 ± 0.06 vs tight man, with 48% turnovers** | ~0.91-0.94 league average |
 
-**Movement and ball handling:**
-- Defensive slide: average lag 2.7 ft, worst 6.7 ft. Closeout: within 6 ft in 0.9 s.
-- Screen navigation, defender gap after 1.5 s: over 9.4 ft, under 3.3 ft.
+**Movement, passing, ball handling:**
+- Defensive slide: average lag 1.1 ft, worst 3.2 ft. Closeout: within 6 ft in 0.8 s, within 4 ft in 1.0 s.
+- Screen navigation, defender gap after 1.5 s: over 6.6 ft, under 4.0 ft.
+- Pass past a still defender (distances now true, measured from the hand), tipped or picked off: 64% at 1.3 ft, 54% at 1.8 ft, 21% at 2.4 ft, 0% at 3.6 ft.
 - Strip chance per second by reach: 0.5 ft 89%, 1.0 ft 72%, 1.5 ft 43%, 2.0 ft 13%, 2.5 ft 0%.
-- Defender at arm's length for 2 s: 52% stripped with the ball on his side, 0% with the body between.
-- Crossover: 0% stripped with space (5.5 ft), 6% in his face (2.4 ft).
-- Pass past a still defender, tipped or picked off: 52% at 1.3 ft from his line, 27% at 1.8 ft, 0% at 2.4 ft.
 
 **Dribble moves (scripted, vs a set tight-man defender):**
-- Driving line, no counter: **gets past 42%** (target ~35%), stays in front 53%, stripped 5%.
-- Counter at 0.2/0.4/0.6/0.8 s: gets past 0/8/5/0%. Counters currently *hurt*: a defender 4.45 ft off isn't committed.
-- Straight at the rim (old behavior): gets past 5%, stripped 20%.
-- Contained choice (driver plus two guarded corner shooters): reset 100% (no open lanes with the hand-based check; no pull-up reaches 0.85).
-- Behind the backboard: 0 of 43 baseline-drive shots from behind it.
-- Defenders in full possessions: still 72% of the time, creeping (0.3-3 ft/s) 4% (was 45% before the close-enough zone).
+- Calibration (480 drives per setting): cushion 2.5 / 3.0 / 3.5 / 4.0 ft gives get-past 67 / **32** / 21 / 7%.
+- Driving line in the standard drill: gets past 35%, stays in front 50%, stripped 15%.
+- Contained choice: reset 89%, stripped 8%, pull-up 2%, pass 1% (corner shooters are genuinely covered).
+- Behind the backboard: 0 of 49 baseline-drive shots from behind it.
 
-**Play matrix (expected points per possession, 60 per cell):**
+**Play matrix (expected points per possession, 150 per cell, ± = 95% range):**
 
 | Play | Tight man | Sagging man | Switch |
 |---|---|---|---|
-| Pick and roll L / R | 0.81 / 0.81 | 1.04 / 1.03 | 0.61 / 0.58 |
-| Pick and pop L / R | 0.93 / 0.78 | 1.04 / 1.03 | 0.61 / 0.58 |
-| Give-and-go inside / outside | 0.57 / 0.54 | 1.05 / 1.05 | 0.79 / 0.79 |
-| Isolation | 0.44 | 1.09 | 0.68 |
+| Pick and roll L / R | 0.89 ± 0.00 / 0.87 ± 0.02 | 1.05 / 1.05 | 0.62 / 0.58 |
+| Pick and pop L / R | 0.89 ± 0.00 / 0.87 ± 0.02 | 1.05 / 1.05 | 0.61 / 0.57 |
+| Give-and-go inside / outside | 0.69 ± 0.08 | 1.05 / 1.06 | 0.93 ± 0.04 |
+| Isolation | 0.54 ± 0.09 | 1.09 | 1.02 |
+
+Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells have ±0.00: every possession ends in the same shot** (identical starting positions; see section 7).
 
 ## 7. Known issues and what's next
 
-1. **Next: stage 2, the hesitation.** Drivers have nothing that beats a set defender except raw speed; counters hurt. Stage 2 adds the hesitation (the defender relaxes when his man slows, so his next read is slower). Stage 3 adds fakes (the defender reads an intent cue; fakes move it without moving the body much, so he gets momentum the wrong way).
-2. **Isolation vs tight man is low (0.44).** Contained drivers have no open lanes and no pull-up over 0.85, so they reset over and over, and each new drive exposes the ball. Options raised: lower the pull-up bar; let stage 2 fix it.
-3. **Sagging man is never really isolated:** the driver kicks out to the open corner every time, so it can't be checked against the isolation benchmark.
-4. Drives pass too often (89% vs ~47%): the kick-out rule is eager. A learnable decision.
-5. Shooting still runs 2-4 points below the NBA; this waits for fitting the shot model to real data.
-6. Defender's route over a screen is jagged.
-7. The closeout decision ignores how fast the defender is closing.
-8. 17% of isolation possessions ended in turnovers at calibration time; looks high, but no published benchmark was found.
+**Next: the play-calling coach** (the pivot to interview topics). Each episode is one possession; the coach sees clues about the defense, picks one of the 7 plays, and gets the possession's expected points as reward.
+1. Environment wrapper (`reset`/`step`), observation of clues rather than the scheme's name: RL environments.
+2. Fast rollouts across both cores, batched decisions, throughput measured: inference.
+3. Imitation of a hand-written expert coach (the SFT analog): post-training.
+4. RL fine-tuning with REINFORCE plus a penalty for drifting from the imitation policy (the RLHF structure); a group baseline from replaying the same start with different seeds (the GRPO idea) as a follow-up: post-training.
+5. Config, logged runs, held-out evaluation; then robustness under randomized defender parameters (domain randomization, sim-to-real): ML engineering, physical applications.
+Must fix in step 1: every possession starts from one of only **3 identical setups**, so a learner would just memorize a 3-row table. Add variation to starting positions and defensive parameters.
+
+**Deferred (physics frozen):** stages 2 and 3 of dribble moves (hesitation, fakes).
+
+**Known sim issues, not fixed:**
+1. **Isolation vs tight man: 48% turnovers.** 68 of 70 strips happen during or right after a reflex crossover, by the driver's own defender. When a crossover is safe is a skill-design question.
+2. **The 0.85 pull-up bar is a poor placeholder:** an open, stationary two-pointer is under 0.85 beyond about 9 ft, so mid-range pull-ups can never qualify.
+3. **Shot model step changes:** the layup bonus and instant release both start at 4 ft; release time halves at 2 ft/s. A learner that chooses shots would exploit these.
+4. **Contested threes are worth more than our plays** (a smothered stationary three is 0.82 expected points, a 2 ft contest 0.92), because the plays score too little (real NBA offenses score more than 1.1 per possession). Matters once a learner can choose to shoot.
+5. Play state: the "kick" role isn't cleared after a deflection; `cut_side` isn't cleared when a give-and-go breaks down; an unassigned teammate who recovers the ball doesn't attack until the phase times out; `phase_time` starts new phases at 0.1.
+6. The interception check uses an unlimited ray (a defender behind the receiver can intercept); rare.
+7. Drill metrics: `shooting_drill` counts every shot from 22 ft or more as a three; `drive_pass_rate` finds drives by searching event text, so the pass-rate figure is unreliable.
+8. Possible left/right asymmetries: everyone starts with the ball in the right hand; the initial reaction stagger depends on player number. Small, and smaller than the noise at 60 per cell.
+9. Minor: the corner three line is 14.0 ft in the rules but drawn at 14.2; stale docstrings say shooters can be stripped; an unused import in `ball.py`; two tests in `test_ball.py` sit below `if __name__ == "__main__"` (pytest still runs them).
+10. Shooting runs 4-6 points below the NBA; waits for fitting the shot model to real data. The over-screen route is jagged. The closeout decision ignores closing speed.
 
 **Roadmap after movement (from the plan doc):**
 - Environment wrapper (reset/step/observation/reward).
@@ -238,7 +249,8 @@ Flat layout: every `.py` file is in the repo root.
 - Identifiability: a parameter already pinned by one benchmark isn't free for another (and check that the benchmark really pins it: lane agility turned out to be acceleration-bound).
 - Cliffs: in a deterministic sim, outcomes vs. a parameter are step functions; a real source of variation is needed to calibrate a rate.
 - Metric definitions must match: "beaten" had to mean trailing, not hip to hip; isolation points only count possessions the isolator finishes himself.
-- Fixing a bug can invalidate a calibration (the crossover direction, Day 5).
+- Fixing a bug can invalidate a calibration (the crossover direction, Day 5), and a calibration can hide a bug (the reaction timer: the cushion was tuned to 4.45 ft to cover for slow defenders).
+- Report uncertainty: 60 possessions per cell gives about ±0.13 points per possession, enough to invent differences that aren't there.
 - Sweep on enough samples (20 seeds per cell was too noisy).
 
 **Learning design**
@@ -281,6 +293,16 @@ Flat layout: every `.py` file is in the repo root.
 - **The reflex pause blocked the first 0.4 s of every game** (`crossover_until` starts at −1); caught by tests.
 - **Defenders crept constantly (45% of the time):** added the close-enough zone.
 
+**Outside audit (Dec 26): six serious bugs, all fixed**
+- **Reaction timer off by one since Day 3:** a read every n ticks really came every n + 1, so the documented 0.2 s was 0.3 s. Fixing it dropped the get-past rate from 42% to 0%, and the cushion went from 4.45 back to 3.0 ft: the 4.45 had been compensating for the bug. Lesson: a calibration can hide a bug.
+- **Passes left the hand but were aimed from the body center,** missing by up to 1.26 ft; the pass-past-a-defender drill distances were off by about 0.6 ft.
+- **The pass check started at the body center,** so a close on-ball defender blocked every lane in every direction (25 of 40 contained drives). It now starts at the hand and ignores defenders behind the release.
+- **The rotator followed two different men:** his target used the helper's man, but facing, tracking and planting used his own. Now one shared `guarded_man`.
+- **Counters were cut short:** the contained check judged the drive mid-crossover. Counters now restart the drive's clocks and the check waits for the crossover.
+- **Resets from the left baseline went across the backboard** (an angle wraparound in `arctan2`). Resets now keep his side of the court.
+- Each has a regression test.
+- Audit claims pushed back on: the "isolation dropped from 0.86 to 0.44" compared two different metrics; the contested-three problem is about plays scoring too little more than about the shot model; the "skipped" tests do run under pytest.
+
 ## 10. Design decisions log
 
 **Day 5 (hands)**
@@ -305,3 +327,8 @@ Flat layout: every `.py` file is in the repo root.
 11. Pass lanes measured from defenders' hands.
 12. Shot flight animation for every shot (drawing only).
 13. Less slide-y: close-enough zone for defenders (sim) plus feet (drawing).
+
+**Dec 26 (audit and pivot)**
+1. Keep 0.2 s as the intended reaction time; fix the timer.
+2. Fix the six serious bugs; recalibrate only if the get-past rate leaves 25-50% (it did: 0%, so the cushion became 3.0 ft).
+3. Freeze physics; spend the remaining time on interview topics through the play-calling coach.

@@ -35,8 +35,8 @@ SCENARIOS = [
      lambda s: missed(s)),
     ("scenario_give_go_switch", 5, 2, "give and go vs switch",
      lambda s: made(s) and "phase -> go" in ev(s)),
-    ("scenario_contained_pass", 0, 0, "pick and roll vs tight man: handler contained, passes out",
-     lambda s: "passes out" in ev(s) and made(s)),
+    ("scenario_contained_pass", 6, 0, "isolation vs tight man: contained, passes out",
+     lambda s: "passes out" in ev(s)),
 ]
 
 

@@ -384,10 +384,12 @@ def pass_by_defender(n: int = 600) -> dict:
 # ---------------------------------------------------------------------------
 
 def drive_setup(seed: int, n: int):
-    """Handler on the arc at one of n angles; tight-man defender 3.5 ft in front, toward the rim."""
+    """Handler on the arc at one of n angles; tight-man defender settled at the scheme's cushion, toward the rim."""
     angle = np.radians(-40 + 80 * (seed % n) / max(n - 1, 1))
     start = HOOP + 26 * np.array([np.sin(angle), np.cos(angle)])
-    s = mini_game({0: tuple(start)}, {5: (tuple(start + (HOOP - start) / 26 * 3.5), 0)}, holder=0, seed=seed)
+    from defense import SCHEMES
+    cushion = SCHEMES[0].on_ball_distance        # start settled at the scheme's cushion, like a real possession
+    s = mini_game({0: tuple(start)}, {5: (tuple(start + (HOOP - start) / 26 * cushion), 0)}, holder=0, seed=seed)
     return s, s.players[0], s.players[1]
 
 

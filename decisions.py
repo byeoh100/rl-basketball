@@ -19,7 +19,7 @@ import numpy as np
 from ball import pass_aim, point_segment_distance
 from shot import CONTEST_RANGE, LAYUP_RANGE, contest_gap, nearest_defender_gap
 from state import (ARM_REACH, GameState, Held, PlayerState, Team, behind_backboard, distance_to_hoop,
-                   is_three_pointer, shoulders)
+                   held_ball_position, is_three_pointer, shoulders)
 
 RECEIVER_SPACE = 3.0         # ft: receiver not within a defender's reach (no contested catch)
 FORCED_SHOT_SECONDS = 1.5    # shoot no matter what with this little shot clock left
@@ -47,14 +47,25 @@ def lane_is_open(state: GameState, passer: PlayerState, receiver: PlayerState) -
     No defender's HANDS can reach the passing lane (Day 6: measured from each
     shoulder with ARM_REACH, the same reach that deflects and intercepts passes),
     and the receiver isn't within a defender's reach (no contested catch).
+    The lane runs from the passer's HAND (where the ball really leaves) to the
+    aim point, and shoulders behind the release don't count. Measuring from his
+    body center made a close on-ball defender block every pass in every
+    direction (25 of 40 contained drives: 100% resets).
     The old version measured from defenders' bodies (2 ft), which was written
     before hands existed: passers threw into lanes the hands could cover.
     """
-    aim = pass_aim(passer, receiver)
+    release = held_ball_position(state, passer)
+    aim = pass_aim(passer, receiver, origin=release)
+    path = aim - release
+    length = float(np.linalg.norm(path))
+    direction = path / length if length > 1e-9 else np.array([0.0, 1.0])
     for d in state.players:
-        if d.team is Team.DEFENSE:
-            reach = min(point_segment_distance(s, passer.pos, aim)[0] for s in shoulders(d))
-            if reach < ARM_REACH:
+        if d.team is not Team.DEFENSE:
+            continue
+        for s in shoulders(d):
+            if float((s - release) @ direction) <= 0.0:
+                continue        # behind the release: a pass thrown AWAY from him doesn't go past his hands
+            if point_segment_distance(s, release, aim)[0] < ARM_REACH:
                 return False
     return nearest_defender_gap(state, aim) >= RECEIVER_SPACE
 
