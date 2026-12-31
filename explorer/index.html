@@ -3,241 +3,916 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Play-calling coach explorer</title>
-<meta name="claude:search" content="An interactive basketball play-calling explorer. Pick a defense or draw a random one, see how three trained coaches (an imitation student, an RL coach, and an RL coach trained on randomized defenses) would call the play, drag the four defensive clues to watch their decisions change, and replay any of the seven plays on a half-court diagram. Like a playbook viewer combined with a reinforcement learning policy visualizer.">
+<title>Play-Calling Coach — RL Basketball Explorer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8eef6);--soft:light-dark(#5a6b80,#9aaabd);--line:light-dark(#dfe6ee,#22344b);--sky:light-dark(#4fb3e8,#1d5f86);--wood:light-dark(#f1d6a8,#3a2c1a);--paint:light-dark(#e9c088,#4a3720);--o:#ff7a1a;--d:light-dark(#10223a,#cfe3f5);--panel:light-dark(#f4f8fb,#102236)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.05;margin:0}
-.band{padding-block:clamp(20px,3vw,44px);padding-inline:max(4vw,16px)}
-.wrap{max-width:1240px;margin:0 auto}
-button{font:inherit;color:inherit;cursor:pointer}
-button:focus-visible,input:focus-visible{outline:3px solid var(--o);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#FAFAF8, #0E1116);
+  --surface: light-dark(#FFFFFF, #151A22);
+  --subtle: light-dark(#F3F3EE, #1B222C);
+  --ink: light-dark(#18181B, #ECEEF2);
+  --muted: light-dark(#646973, #929AA6);
+  --line: light-dark(#E4E4DE, #26303D);
+  --line-strong: light-dark(#CBCBC3, #3A4658);
+  --wood: light-dark(#F3E8D2, #262018);
+  --paint: light-dark(#E8D6B5, #32281C);
+  --court-line: light-dark(rgba(24,24,27,.42), rgba(236,238,242,.36));
+  --offense: #D95D24;
+  --defense: light-dark(#1E293B, #CBD5E1);
+  --c-rule: light-dark(#64748B, #94A3B8);
+  --c-imit: light-dark(#94A3B8, #64748B);
+  --c-rl: light-dark(#2563EB, #60A5FA);
+  --c-rand: light-dark(#0F766E, #2DD4BF);
+  --best: light-dark(#0F766E, #2DD4BF);
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; }
+button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--c-rl);
+  outline-offset: 2px;
+}
+a { color: inherit; text-decoration: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+.wrap { max-width: 1200px; margin: 0 auto; padding-inline: clamp(16px, 3vw, 28px); }
+
+/* Header */
+.topbar {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.topbar-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 12px;
+  flex-wrap: wrap;
+}
+.brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.brand h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+.brand span { font-size: 13px; color: var(--muted); }
+.nav { display: flex; align-items: center; gap: 18px; font-size: 13px; color: var(--muted); }
+.nav a:hover { color: var(--ink); }
+
+/* Defense segmented selector */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-block: 16px 14px;
+}
+.seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg button {
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  transition: background .12s, color .12s;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.toolbar-meta {
+  font: 12px/1.4 var(--mono);
+  color: var(--muted);
+}
+
+/* Main workspace */
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  padding-bottom: 36px;
+}
+@media (max-width: 900px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Court card */
+.court-card {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.court-stage {
+  background: var(--wood);
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+svg.court { display: block; width: 100%; height: auto; }
+
+.court-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.court-status-left { display: flex; flex-direction: column; gap: 1px; }
+.play-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 500; }
+.result-line { font-size: 14px; font-weight: 600; }
+.clock {
+  font: 500 12.5px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.court-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: var(--subtle);
+}
+.ctrl-group { display: flex; align-items: center; gap: 6px; }
+.btn {
+  padding: 5px 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--ink);
+}
+.btn:hover { background: var(--bg); }
+.btn-mono { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+.counter {
+  font: 12px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  padding-inline: 4px;
+}
+
+.court-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.spec-line { font-family: var(--mono); font-size: 11.5px; margin: 0; }
+.swatch-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 12px; }
+.sw { display: inline-flex; align-items: center; gap: 5px; }
+.sw-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.sw-dot.off { background: var(--offense); }
+.sw-dot.def { background: var(--surface); border: 2px solid var(--defense); }
+.sw-line { width: 14px; height: 0; display: inline-block; border-top: 2px solid #9A3412; }
+.sw-line.drib { border-top-style: dashed; border-top-width: 1.5px; opacity: .7; }
+
+/* Right panel: table + clue probe */
+.inspector { display: flex; flex-direction: column; gap: 16px; }
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.panel-head h2 { font-size: 13.5px; font-weight: 600; margin: 0; }
+.panel-head span { font-size: 12px; color: var(--muted); }
+
+/* Coach decision table */
+table.calls {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+.calls col.c-play { width: 32%; }
+.calls col.c-prob { width: 18%; }
+.calls col.c-ep { width: 14%; }
+.calls th {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  text-align: left;
+  padding: 8px 8px 7px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: bottom;
+}
+.calls th:first-child { padding-left: 14px; }
+.calls th:last-child { text-align: right; padding-right: 14px; }
+.th-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c);
+  margin-right: 4px;
+  vertical-align: 0;
+}
+.calls td {
+  padding: 7px 8px;
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+}
+.calls tbody tr:first-child td { border-top: 0; }
+.calls td:first-child { padding-left: 14px; }
+.calls td:last-child { padding-right: 14px; }
+.calls tr.play { cursor: pointer; transition: background .1s; }
+.calls tr.play:hover td { background: var(--subtle); }
+.calls tr.play.on td { background: var(--subtle); }
+.calls tr.play.on td:first-child { box-shadow: inset 3px 0 0 var(--offense); }
+
+.play-cell {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tri {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  fill: var(--muted);
+  transition: fill .1s;
+}
+tr.play:hover .tri, tr.play.on .tri { fill: var(--offense); }
+.play-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.rule-tag {
+  font: 600 9.5px/1.3 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 1px 4px;
+  border-radius: 3px;
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+  flex: none;
+}
+
+.prob-cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.1em;
+  align-items: center;
+  gap: 6px;
+}
+.track {
+  height: 6px;
+  background: var(--subtle);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.track i {
+  display: block;
+  height: 100%;
+  background: var(--c);
+  border-radius: 2px;
+}
+.pct {
+  font: 400 11.5px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--muted);
+}
+.pct.top { font-weight: 600; color: var(--ink); }
+
+.ep-cell {
+  font: 400 12.5px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.ep-cell.best {
+  font-weight: 600;
+  color: var(--best);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.calls.dim .ep-cell { opacity: .35; }
+
+.table-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--subtle);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* Clue probe sliders */
+.probe {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--subtle);
+  padding: 12px 14px;
+}
+.probe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-bottom: 10px;
+}
+.probe-head h3 { font-size: 12.5px; font-weight: 600; margin: 0; }
+.probe-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 11.5px/1 var(--mono);
+  color: var(--c-rl);
+}
+.probe-reset {
+  padding: 3px 8px;
+  font: 500 11.5px/1.2 var(--sans);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--ink);
+}
+.probe-reset:hover { background: var(--bg); }
+.clues {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+}
+@media (max-width: 500px) { .clues { grid-template-columns: minmax(0, 1fr); } }
+.clue label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+.clue output {
+  font: 500 12px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.clue input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+  margin: 0;
+}
+.clue input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px;
+  background: var(--line-strong);
+  border-radius: 2px;
+}
+.clue input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 2px solid var(--surface);
+  margin-top: -4.5px;
+  cursor: pointer;
+}
+.clue input[type="range"]::-moz-range-track {
+  height: 3px;
+  background: var(--line-strong);
+  border-radius: 2px;
+}
+.clue input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 2px solid var(--surface);
+  cursor: pointer;
+}
+
+/* Benchmarks section */
+.section {
+  border-top: 1px solid var(--line);
+  padding-block: 32px;
+}
+.sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.sec-head h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.sec-head p { font-size: 13px; color: var(--muted); margin: 0; }
+
+.dot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+.dl-item { display: inline-flex; align-items: center; gap: 6px; }
+.dl-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); display: inline-block; }
+.dl-dot.hollow { background: var(--surface); border: 2px solid var(--c); }
+.dl-tick { width: 2px; height: 11px; background: var(--ink); opacity: .55; display: inline-block; }
+
+.dotplot {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 14px 16px 10px;
+}
+.dp-row {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+.dp-row:first-child { border-top: 0; padding-top: 4px; }
+.dp-label { display: flex; flex-direction: column; }
+.dp-label strong { font-size: 13px; font-weight: 500; }
+.dp-label span { font: 11px/1.3 var(--mono); color: var(--muted); }
+.dp-track {
+  position: relative;
+  height: 24px;
+}
+.dp-grid {
+  position: absolute;
+  top: -10px;
+  bottom: -10px;
+  width: 1px;
+  background: var(--line);
+}
+.dp-span {
+  position: absolute;
+  top: 50%;
+  height: 2px;
+  background: var(--line-strong);
+  transform: translateY(-50%);
+}
+.dp-fixed {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  background: var(--ink);
+  opacity: .5;
+  transform: translateX(-50%);
+}
+.dp-dot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+  border: 1.5px solid var(--surface);
+  transform: translate(-50%, -50%);
+}
+.dp-dot.hollow {
+  background: var(--surface);
+  border: 2px solid var(--c);
+}
+.dp-axis {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.dp-ticks {
+  position: relative;
+  height: 16px;
+  font: 11px/1 var(--mono);
+  color: var(--muted);
+}
+.dp-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+  top: 2px;
+}
+@media (max-width: 640px) {
+  .dp-row, .dp-axis { grid-template-columns: 118px minmax(0, 1fr); gap: 10px; }
+}
+
+/* Exact numbers table under dot plot */
+.avg-table-wrap {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow-x: auto;
+}
+table.avgs {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.avgs th {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  text-align: right;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.avgs th:first-child, .avgs td:first-child { text-align: left; }
+.avgs td {
+  padding: 7px 12px;
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.avgs tbody tr:first-child td { border-top: 0; }
+.avgs td:first-child { font-family: var(--sans); font-weight: 500; }
+.avgs td.best { font-weight: 600; color: var(--best); }
+.avgs td.fixed-play { font-family: var(--sans); color: var(--muted); font-size: 12px; }
+
+/* Collapsible notes & footer */
+.notes {
+  border-top: 1px solid var(--line);
+  padding-block: 20px 36px;
+  font-size: 13px;
+  color: var(--muted);
+}
+details.method {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 10px 14px;
+}
+details.method summary {
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+details.method summary::after { content: "+"; font-family: var(--mono); color: var(--muted); }
+details.method[open] summary::after { content: "−"; }
+details.method ul {
+  margin: 10px 0 2px;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+details.method li strong { color: var(--ink); font-weight: 500; }
+.colophon {
+  margin-top: 14px;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+}
+.colophon a { text-decoration: underline; text-underline-offset: 2px; }
 </style>
 </head>
 <body>
 
-<style>
-.top{background:var(--sky);color:#06223a}
-:root[data-theme=dark] .top,:root:not([data-theme=light]) .top{color:light-dark(#06223a,#eaf6ff)}
-.top h1{font-size:clamp(32px,4.4vw,50px);font-weight:700;max-width:22ch}
-.top p{max-width:68ch;margin:.7em 0 0;font-size:17px}
-.figs{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:20px}
-.figs div{font-size:14px}.figs b{display:block;font:700 30px/1.1 Outfit,sans-serif}
-</style>
-<header class="band top"><div class="wrap">
-  <h1>RL fixed the rulebook's mistakes, then broke on a defense it had never seen</h1>
-  <p>A coach sees four clues about how the defense sets up and calls one of seven plays. Pick a defense, compare how three coaches call it, drag the clues, and replay any play from the same starting moment with the same luck.</p>
-  <div class="figs">
-    <div><b>0.82 → 0.92</b>points per possession: imitation student → RL coach</div>
-    <div><b>0.79</b>RL coach against the unseen hybrid defense (worst of all)</div>
-    <div><b>0.88</b>after training on mix-and-match defenses (best there)</div>
-  </div>
-</div></header>
-
-<style>
-.app{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:start}
-@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}}
-.picker{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-.picker button,.ghost{min-height:44px;padding:8px 14px;border:1.5px solid var(--line);background:var(--bg);border-radius:999px;font-weight:500;font-size:15px}
-.picker button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.courtbox{background:var(--wood);border-radius:14px;padding:10px;position:relative}
-svg.court{display:block;width:100%;height:auto}
-.status{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:15px}
-.status strong{font-family:Outfit,sans-serif;font-size:20px}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.settings{font-size:14px;color:var(--soft);margin:8px 0 0}
-.legend-inline{font-size:13px;color:var(--soft)}
-.calls-go{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.go{min-height:44px;padding:8px 16px;border:0;border-radius:999px;background:var(--o);color:#fff;font-weight:600;font-size:15px}
-.go.alt{background:var(--ink);color:var(--bg)}
-.clock{font-variant-numeric:tabular-nums;color:var(--soft);font-size:14px}
-</style>
-<main class="band"><div class="wrap app">
-  <section aria-label="Court">
-    <div class="picker" id="picker" role="group" aria-label="Defense"></div>
-    <div class="courtbox"><svg class="court" id="court" viewBox="-1 -1 52 49" role="img" aria-label="Half court with offense in orange and defense in navy"></svg></div>
-    <div class="calls-go">
-      <button class="go" id="playRL">Play the RL coach's call</button>
-      <button class="go alt" id="playRule">Play the rulebook's call</button>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <div class="brand">
+      <h1>Play-Calling Coach</h1>
+      <span>4 defensive clues → 7 plays · live browser MLP inference</span>
     </div>
-    <div class="status">
-      <div><span id="nowPlay">Setup</span> <span id="clock" class="clock"></span><br><strong id="result">Pick a play to replay it</strong></div>
-      <div class="row">
-        <button class="ghost" id="prev" aria-label="Previous recorded possession">Previous</button>
-        <span id="counter" class="legend-inline"></span>
-        <button class="ghost" id="next" aria-label="Next recorded possession">Next</button>
-        <button class="ghost" id="speed">Speed 1×</button>
+    <nav class="nav" aria-label="Page navigation">
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="https://github.com/byeoh100/rl-basketball" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="toolbar">
+    <div class="seg" id="picker" role="group" aria-label="Defense scheme"></div>
+    <div class="toolbar-meta">Click any play row to replay · ←/→ switch start</div>
+  </div>
+
+  <div class="workspace">
+    <section aria-label="Court replay">
+      <div class="court-card">
+        <div class="court-stage">
+          <svg class="court" id="court" viewBox="-1 -1 52 49" role="img" aria-label="Half court with offense in orange and defense in navy"></svg>
+        </div>
+        <div class="court-status">
+          <div class="court-status-left">
+            <span class="play-label" id="nowPlay">Setup</span>
+            <span class="result-line" id="result">Loading recorded possessions…</span>
+          </div>
+          <span class="clock" id="clock">24.0 s</span>
+        </div>
+        <div class="court-controls">
+          <div class="ctrl-group">
+            <button class="btn" id="prev" aria-label="Previous possession">← Prev</button>
+            <span class="counter" id="counter">– / –</span>
+            <button class="btn" id="next" aria-label="Next possession">Next →</button>
+          </div>
+          <div class="ctrl-group">
+            <button class="btn btn-mono" id="replayActive" hidden>Replay</button>
+            <button class="btn btn-mono" id="speed">1×</button>
+          </div>
+        </div>
       </div>
-    </div>
-    <p class="settings" id="settings"></p>
-    <p class="legend-inline">Orange: offense; the ring marks who has the ball and the tick shows which way each player is moving. Navy: defense. Solid lines are passes. Replays are recorded runs of the full simulator.</p>
-  </section>
+      <div class="court-meta">
+        <p class="spec-line" id="settings"></p>
+        <div class="swatch-row">
+          <span class="sw"><i class="sw-dot off"></i>Offense (1–5)</span>
+          <span class="sw"><i class="sw-dot def"></i>Defense</span>
+          <span class="sw"><i class="sw-line"></i>Pass</span>
+          <span class="sw"><i class="sw-line drib"></i>Dribble</span>
+        </div>
+      </div>
+    </section>
 
-<style>
-.panel h2{font-size:24px;margin-bottom:6px}
-.sub{color:var(--soft);font-size:14px;margin:0 0 12px}
-.clues{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 18px;margin-bottom:8px}
-@media(max-width:480px){.clues{grid-template-columns:minmax(0,1fr)}}
-.clue label{display:flex;justify-content:space-between;font-size:14px;font-weight:500}
-.clue output{font-variant-numeric:tabular-nums;color:var(--soft)}
-.clue input{width:100%;height:32px;accent-color:var(--o)}
-.edited{font-size:13px;color:var(--o);min-height:1.4em;margin:0 0 6px}
-table.calls{width:100%;border-collapse:collapse;font-size:14px}
-.calls th{font-weight:600;text-align:left;font-size:12.5px;color:var(--soft);padding:4px 4px 6px;vertical-align:bottom}
-.calls td{padding:5px 4px;border-top:1px solid var(--line);vertical-align:middle}
-.calls tr.play{cursor:pointer}
-.calls tr.play:hover td,.calls tr.play.on td{background:var(--panel)}
-.calls .nm{white-space:nowrap}
-.pl{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:2px 10px 2px 8px;border:1.5px solid var(--line);border-radius:999px;background:var(--bg);font-weight:500;font-size:14px}
-.pl svg{width:10px;height:10px;fill:var(--o);flex:none}
-tr.on .pl{border-color:var(--o)}
-.bar{height:16px;background:var(--line);border-radius:3px;position:relative;overflow:hidden;min-width:44px}
-.bar i{position:absolute;inset:0 auto 0 0;background:var(--c);border-radius:3px}
-.bar span{position:absolute;right:4px;top:-1px;font-size:11.5px;font-variant-numeric:tabular-nums}
-.pts{font-variant-numeric:tabular-nums;white-space:nowrap}
-.best{color:var(--o);font-weight:700}
-.tag{font-size:11px;font-weight:600;background:var(--ink);color:var(--bg);border-radius:4px;padding:0 5px;margin-left:4px}
-.calls.dim .pts{opacity:.35}
-.keyrow{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--soft);margin-top:8px}
-.keyrow i{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c);margin-right:5px}
-</style>
-  <section class="panel" aria-label="Coaches">
-    <h2>How each coach calls it</h2>
-    <p class="sub">Each coach is a small neural network running live in your browser. Drag a clue to see when they change their minds.</p>
-    <div class="clues" id="clues"></div>
-    <p class="edited" id="edited"></p>
-    <div class="scroll">
-    <table class="calls" id="calls">
-      <thead><tr><th>Play</th><th>Imitation student</th><th>RL coach</th><th>RL, mix-and-match</th><th>Points here</th></tr></thead>
-      <tbody id="callsBody"></tbody>
-    </table>
-    </div>
-    <div class="keyrow"><span><b class="tag">rule</b> the rulebook's call</span><span><b class="best">Orange</b>: best play from this start</span><span>Press a play to watch it on the court</span></div>
-  </section>
-</div></main>
+    <section class="inspector" aria-label="Coach policy probabilities and clue sliders">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Coach call probabilities</h2>
+          <span>Expected points (EP) for this start</span>
+        </div>
+        <table class="calls" id="calls">
+          <colgroup>
+            <col class="c-play">
+            <col class="c-prob">
+            <col class="c-prob">
+            <col class="c-prob">
+            <col class="c-ep">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>Play</th>
+              <th><i class="th-dot" style="--c:var(--c-imit)"></i>Imit.</th>
+              <th><i class="th-dot" style="--c:var(--c-rl)"></i>RL</th>
+              <th><i class="th-dot" style="--c:var(--c-rand)"></i>RL (Rand)</th>
+              <th>EP here</th>
+            </tr>
+          </thead>
+          <tbody id="callsBody"></tbody>
+        </table>
+        <div class="table-foot">
+          <span><span class="rule-tag">rule</span> Rulebook pick</span>
+          <span>Underlined EP = best play for this start</span>
+        </div>
+      </div>
 
-<style>
-.avg{background:var(--panel)}
-.avg h2{font-size:clamp(24px,3vw,32px)}
-.multi{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:18px;margin-top:16px}
-.card h3{font-size:17px;margin-bottom:8px}
-.hb{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3em;gap:6px;align-items:center;font-size:13px;margin:3px 0}
-.hb .t{height:12px;background:var(--line);border-radius:3px;position:relative}
-.hb .t i{position:absolute;inset:0 auto 0 0;background:var(--c);border-radius:3px}
-.hb b{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
-.note{font-size:13px;color:var(--soft);margin-top:12px;max-width:80ch}
-</style>
-<section class="band avg"><div class="wrap">
-  <h2>Averages: who wins against which defense</h2>
-  <p class="note" style="margin-top:6px">Expected points per possession over large held-out sets (about 500 starts per named defense, 1,000 for the hybrid, 600 random), every play scored from each start with the same luck. Bars start at 0.5.</p>
-  <div class="multi" id="multi"></div>
-</div></section>
-
-<style>
-.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px 32px}
-.how h3{font-size:18px;margin-bottom:4px}.how p{margin:0;font-size:15px}
-footer{font-size:13px;color:var(--soft)}
-</style>
-<section class="band"><div class="wrap">
-  <div class="how">
-    <div><h3>The rulebook expert</h3><p>Coaching advice, written before seeing any results: sagging off the ball or loose on it → pick and pop; tight on the ball → backdoor give and go; otherwise → isolation. It scores 0.81, worse than always running pick and roll (0.88).</p></div>
-    <div><h3>Imitation, then RL</h3><p>A network copied the rulebook (99.8% agreement), then improved by trial and error, GRPO style: 8 plays sampled per start, each compared with its group's average from the same random seed. It dropped the backdoor against tight man and learned isolation against sagging man.</p></div>
-    <div><h3>Robustness</h3><p>Against a hybrid defense (tight on the ball, sagging off it) the RL coach called isolation 93% of the time and finished last. Training on randomly mixed defenses made it the best coach there, without costing anything on the original three.</p></div>
+      <div class="probe">
+        <div class="probe-head">
+          <h3>Probe decision boundaries</h3>
+          <div id="edited"></div>
+        </div>
+        <div class="clues" id="clues"></div>
+      </div>
+    </section>
   </div>
-  <footer><p>Simulator, environment, models and analysis: a Python and PyTorch project (rl-basketball on GitHub). Points are expected points: make chance × shot value at release, so luck on the shot itself doesn't count.</p></footer>
-</div></section>
+</main>
+
+<section class="section" id="benchmarks">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Held-out benchmarks by defense</h2>
+      <p>Expected points per possession (paired common random numbers across all 7 plays).</p>
+    </div>
+    <div class="dot-legend">
+      <span class="dl-item"><i class="dl-dot hollow" style="--c:var(--c-rule)"></i>Rulebook</span>
+      <span class="dl-item"><i class="dl-dot" style="--c:var(--c-imit)"></i>Imitation student</span>
+      <span class="dl-item"><i class="dl-dot" style="--c:var(--c-rl)"></i>RL (β = 0)</span>
+      <span class="dl-item"><i class="dl-dot" style="--c:var(--c-rand)"></i>RL, mix-and-match</span>
+      <span class="dl-item"><i class="dl-tick"></i>Best single play</span>
+    </div>
+    <div class="dotplot" id="benchmarksPlot"></div>
+    <div class="avg-table-wrap">
+      <table class="avgs">
+        <thead>
+          <tr>
+            <th>Defense</th>
+            <th>Starts</th>
+            <th>Rulebook</th>
+            <th>Imitation</th>
+            <th>RL</th>
+            <th>RL (Rand)</th>
+            <th>Best fixed play</th>
+          </tr>
+        </thead>
+        <tbody id="benchmarksBody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<footer class="notes">
+  <div class="wrap">
+    <details class="method">
+      <summary>Method &amp; simulator notes</summary>
+      <ul>
+        <li><strong>Task:</strong> Each possession starts from a jittered 5-out formation. The coach observes four static floor-geometry clues (never the scheme label), selects 1 of 7 plays, and receives the possession's expected points (make chance × shot value at release; 0 on turnovers).</li>
+        <li><strong>Imitation → GRPO-style RL:</strong> A 4→64→64→7 MLP clones a hand-written coaching rulebook with label smoothing (0.2), then fine-tunes in the real simulator using groups of 8 sampled plays per seed with group-mean advantage baselines.</li>
+        <li><strong>Robustness &amp; domain randomization:</strong> Against an unseen hybrid defense (tight on-ball, sagging off-ball), standard RL over-extrapolates isolation and drops to 0.79 EP. Training on mix-and-match defenses (independently sampled cushions, sag, help, and screen coverage) raises hybrid performance to 0.88 without hurting in-distribution play.</li>
+      </ul>
+    </details>
+    <div class="colophon">
+      <span>Recorded simulator rollouts + live PyTorch MLP weights executed in JavaScript.</span>
+      <a href="https://github.com/byeoh100/rl-basketball" target="_blank" rel="noopener">github.com/byeoh100/rl-basketball</a>
+    </div>
+  </div>
+</footer>
 
 <script>
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const COLS = ['#1D9E75', '#ff7a1a', '#7F77DD'];
-const SHORT = ['tight man', 'sagging man', 'switch', 'hybrid', 'random'];
-const SCHEME = {'tight man': 'no help on drives, fights over screens', 'sagging man': 'helps on drives, goes under screens',
-  'switch everything': 'no help on drives, switches every screen', 'hybrid (never seen in training)': 'helps on drives, fights over screens'};
-const CLUES = [['On-ball cushion', 'ft'], ['Off-ball gap', 'ft'], ['Off-ball sag', 'ft'], ['Help depth', 'ft']];
+const COACH_VARS = ['var(--c-imit)', 'var(--c-rl)', 'var(--c-rand)'];
+const DEF_LABELS = ['Tight man', 'Sagging', 'Switch', 'Hybrid (OOD)', 'Random'];
+const SCHEME_DESC = {
+  'tight man': 'no help, over screens',
+  'sagging man': 'helps on drives, under screens',
+  'switch everything': 'no help, switches screens',
+  'hybrid (never seen in training)': 'helps on drives, over screens'
+};
+const CLUE_LABELS = ['On-ball cushion', 'Off-ball gap', 'Off-ball sag', 'Help depth'];
 const NS = 'http://www.w3.org/2000/svg';
-let meta, starts = {}, st = {d: 0, i: 0, play: null, clues: null, speed: 1};
-let anim = null;
 
-// ---- court ----
+let meta, starts = {}, ranges = [], anim = null;
+const st = { d: 0, i: 0, play: null, clues: null, speed: 1 };
+
+// ---- Court SVG ----
 const court = $('court');
-function el(tag, attrs, parent = court) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+function el(tag, attrs, parent = court) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.appendChild(e);
+  return e;
+}
+
 function drawCourt() {
-  const line = {fill: 'none', stroke: 'currentColor', 'stroke-width': 0.18, opacity: 0.55};
-  court.style.color = getComputedStyle(document.body).color;
-  el('rect', {x: 17, y: 0, width: 16, height: 19, fill: 'var(--paint)'});
-  el('rect', {x: 0, y: 0, width: 50, height: 47, ...line});
-  el('rect', {x: 17, y: 0, width: 16, height: 19, ...line});
-  el('circle', {cx: 25, cy: 19, r: 6, ...line});
-  el('path', {d: 'M3 0 V14.2 A23.75 23.75 0 0 0 47 14.2 V0', ...line});
-  el('path', {d: 'M21 5.25 A4 4 0 0 0 29 5.25', ...line});
-  el('line', {x1: 22, y1: 4, x2: 28, y2: 4, stroke: 'currentColor', 'stroke-width': 0.45});
-  el('circle', {cx: 25, cy: 5.25, r: 0.75, fill: 'none', stroke: '#e0542a', 'stroke-width': 0.3});
-  el('path', {d: 'M0 47 H50', stroke: 'currentColor', 'stroke-width': 0.3, opacity: 0.55});
+  const line = { fill: 'none', stroke: 'var(--court-line)', 'stroke-width': 0.16 };
+  el('rect', { x: 17, y: 0, width: 16, height: 19, fill: 'var(--paint)' });
+  el('rect', { x: 0, y: 0, width: 50, height: 47, ...line });
+  el('rect', { x: 17, y: 0, width: 16, height: 19, ...line });
+  el('circle', { cx: 25, cy: 19, r: 6, ...line });
+  el('path', { d: 'M3 0 V14.2 A23.75 23.75 0 0 0 47 14.2 V0', ...line });
+  el('path', { d: 'M21 5.25 A4 4 0 0 0 29 5.25', ...line });
+  el('line', { x1: 22, y1: 4, x2: 28, y2: 4, stroke: 'var(--ink)', 'stroke-width': 0.42, opacity: 0.75 });
+  el('circle', { cx: 25, cy: 5.25, r: 0.75, fill: 'none', stroke: '#D95D24', 'stroke-width': 0.28, id: 'rim' });
 }
 drawCourt();
-const trails = el('g', {});
-const ring = el('circle', {r: 1.75, fill: 'none', stroke: 'var(--o)', 'stroke-width': 0.3, opacity: 0});
-const dots = [], ticks = [], facing = Array.from({length: 10}, (_, k) => k < 5 ? [0, -1] : [0, 1]);
-for (let k = 0; k < 10; k++) {
-  const g = el('g', {});
-  const off = k < 5;
-  ticks.push(el('line', {x1: 0, y1: 0, x2: 0, y2: 0, stroke: off ? 'var(--o)' : 'var(--d)', 'stroke-width': 0.4, 'stroke-linecap': 'round'}, g));
-  el('circle', {r: 1.15, fill: off ? 'var(--o)' : 'var(--bg)', stroke: off ? 'none' : 'var(--d)', 'stroke-width': 0.35}, g);
-  const t = el('text', {'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 1.2, 'font-weight': 700,
-    fill: off ? '#fff' : 'var(--d)', 'font-family': 'Outfit, sans-serif'}, g);
-  t.textContent = off ? k + 1 : '';
-  dots.push(g);
-}
-const ball = el('circle', {r: 0.85, fill: '#c2410c', stroke: '#fff', 'stroke-width': 0.22});
-const flash = el('text', {x: 25, y: 12, 'text-anchor': 'middle', 'font-size': 2.6, 'font-weight': 700, fill: 'var(--o)', 'font-family': 'Outfit, sans-serif', opacity: 0});
-const rim = court.querySelector('circle[stroke="#e0542a"]');
 
-// who has the ball: the offensive player nearest a held ball
+const trails = el('g', {});
+const ring = el('circle', {
+  r: 1.72, fill: 'none', stroke: 'var(--offense)',
+  'stroke-width': 0.24, 'stroke-dasharray': '0.65 0.42', opacity: 0
+});
+const playerLayer = el('g', {});
+const ball = el('circle', { r: 0.55, fill: '#9A3412', stroke: '#fff', 'stroke-width': 0.18 });
+const labelLayer = el('g', {});
+const flash = el('text', {
+  x: 25, y: 12.2, 'text-anchor': 'middle', 'font-size': 2.3, 'font-weight': 600,
+  fill: 'var(--ink)', 'font-family': 'var(--mono)', opacity: 0
+});
+const rim = $('rim');
+
+const dots = [], ticks = [], numLabels = [];
+const facing = Array.from({ length: 10 }, (_, k) => k < 5 ? [0, -1] : [0, 1]);
+
+for (let k = 0; k < 10; k++) {
+  const g = el('g', {}, playerLayer);
+  const off = k < 5;
+  ticks.push(el('line', {
+    x1: 0, y1: 0, x2: 0, y2: 0,
+    stroke: off ? 'var(--offense)' : 'var(--defense)',
+    'stroke-width': 0.34, 'stroke-linecap': 'round', opacity: 0.85
+  }, g));
+  el('circle', {
+    r: 1.08,
+    fill: off ? 'var(--offense)' : 'var(--surface)',
+    stroke: off ? 'none' : 'var(--defense)',
+    'stroke-width': 0.32
+  }, g);
+  dots.push(g);
+  if (off) {
+    const t = el('text', {
+      'text-anchor': 'middle', 'dominant-baseline': 'central',
+      'font-size': 1.1, 'font-weight': 600, fill: '#fff',
+      'font-family': 'var(--mono)', 'pointer-events': 'none'
+    }, labelLayer);
+    t.textContent = String(k + 1);
+    numLabels.push(t);
+  }
+}
+
 function holderOf(f) {
   if (f[22] !== 'h') return -1;
   let best = -1, bd = 9;
-  for (let k = 0; k < 5; k++) { const d = (f[2 * k] - f[20]) ** 2 + (f[2 * k + 1] - f[21]) ** 2; if (d < bd) { bd = d; best = k; } }
+  for (let k = 0; k < 5; k++) {
+    const d = (f[2 * k] - f[20]) ** 2 + (f[2 * k + 1] - f[21]) ** 2;
+    if (d < bd) { bd = d; best = k; }
+  }
   return best;
 }
-// facing: the direction each player last moved; standing still, offense faces the hoop and defense the ball
+
 function place(f, prev) {
   for (let k = 0; k < 10; k++) {
     const x = f[2 * k], y = f[2 * k + 1];
     dots[k].setAttribute('transform', `translate(${x} ${y})`);
-    let dx = prev ? x - prev[2 * k] : 0, dy = prev ? y - prev[2 * k + 1] : 0;
+    if (k < 5) {
+      numLabels[k].setAttribute('x', x);
+      numLabels[k].setAttribute('y', y);
+    }
+    const dx = prev ? x - prev[2 * k] : 0;
+    const dy = prev ? y - prev[2 * k + 1] : 0;
     if (dx * dx + dy * dy > 1e-4) facing[k] = [dx, dy];
     else if (!prev) facing[k] = k < 5 ? [25 - x, 5.25 - y] : [f[20] - x, f[21] - y];
-    const n = Math.hypot(...facing[k]) || 1;
-    ticks[k].setAttribute('x2', (facing[k][0] / n * 1.85).toFixed(2));
-    ticks[k].setAttribute('y2', (facing[k][1] / n * 1.85).toFixed(2));
+    const n = Math.hypot(facing[k][0], facing[k][1]) || 1;
+    ticks[k].setAttribute('x2', (facing[k][0] / n * 1.72).toFixed(2));
+    ticks[k].setAttribute('y2', (facing[k][1] / n * 1.72).toFixed(2));
   }
-  ball.setAttribute('cx', f[20]); ball.setAttribute('cy', f[21]);
-  ball.setAttribute('r', f[22] === 'h' ? 0.8 : 0.95);
+  ball.setAttribute('cx', f[20]);
+  ball.setAttribute('cy', f[21]);
+  ball.setAttribute('r', f[22] === 'h' ? 0.55 : 0.78);
   const h = holderOf(f);
   ring.setAttribute('opacity', h < 0 ? 0 : 1);
-  if (h >= 0) { ring.setAttribute('cx', f[2 * h]); ring.setAttribute('cy', f[2 * h + 1]); }
+  if (h >= 0) {
+    ring.setAttribute('cx', f[2 * h]);
+    ring.setAttribute('cy', f[2 * h + 1]);
+  }
 }
-function lerpFrame(a, b, t) { const o = []; for (let k = 0; k < 22; k++) o.push(a[k] + (b[k] - a[k]) * t); o.push(t < 0.5 ? a[22] : b[22]); return o; }
 
-// ---- coaches ----
+function lerpFrame(a, b, t) {
+  const o = new Array(23);
+  for (let k = 0; k < 22; k++) o[k] = a[k] + (b[k] - a[k]) * t;
+  o[22] = t < 0.5 ? a[22] : b[22];
+  return o;
+}
+
+// ---- Live MLP forward pass ----
 function forward(coach, c) {
   let x = c.map((v, i) => (v - coach.mean[i]) / coach.std[i]);
   coach.layers.forEach(([W, b], li) => {
-    x = W.map((row, j) => row.reduce((s, w, i) => s + w * x[i], b[j]));
-    if (li < coach.layers.length - 1) x = x.map(v => Math.max(0, v));
+    x = W.map((row, j) => {
+      let s = b[j];
+      for (let i = 0; i < row.length; i++) s += row[i] * x[i];
+      return s;
+    });
+    if (li < coach.layers.length - 1) x = x.map(v => (v > 0 ? v : 0));
   });
-  const m = Math.max(...x), e = x.map(v => Math.exp(v - m)), s = e.reduce((a, b) => a + b, 0);
-  return e.map(v => v / s);
+  const m = Math.max(...x);
+  const e = x.map(v => Math.exp(v - m));
+  const sum = e.reduce((a, b) => a + b, 0);
+  return e.map(v => v / sum);
 }
+
 function rulebook(c) {
   const r = meta.rulebook;
   if (c[2] > r.sag_cutoff || c[0] > r.loose_cushion) return 2;
@@ -245,38 +920,84 @@ function rulebook(c) {
   return 6;
 }
 
-// ---- rendering ----
+// ---- Rendering ----
 const cur = () => starts[meta.defenses[st.d]][st.i];
+const clockText = ticks => `${Math.max(0, 24 - ticks * meta.tick_seconds).toFixed(1)} s`;
+
 function renderPicker() {
-  $('picker').innerHTML = meta.defenses.map((d, k) =>
-    `<button data-d="${k}" aria-pressed="${k === st.d}">${esc(k === 4 ? 'Random defense' : SHORT[k][0].toUpperCase() + SHORT[k].slice(1))}</button>`).join('');
+  $('picker').innerHTML = meta.defenses.map((_, k) =>
+    `<button data-d="${k}" aria-pressed="${k === st.d}">${esc(DEF_LABELS[k])}</button>`
+  ).join('');
 }
-let ranges;
+
 function renderClueInputs() {
-  $('clues').innerHTML = CLUES.map(([n, u], k) => `<div class="clue"><label for="c${k}">${n}<output id="o${k}"></output></label>
-    <input type="range" id="c${k}" min="${ranges[k][0]}" max="${ranges[k][1]}" step="0.05"></div>`).join('');
+  $('clues').innerHTML = CLUE_LABELS.map((name, k) =>
+    `<div class="clue">
+      <label for="c${k}"><span>${name}</span><output id="o${k}"></output></label>
+      <input type="range" id="c${k}" min="${ranges[k][0]}" max="${ranges[k][1]}" step="0.05">
+    </div>`
+  ).join('');
 }
+
 function syncClues() {
-  st.clues.forEach((v, k) => { $('c' + k).value = v; $('o' + k).textContent = v.toFixed(2) + ' ft'; });
+  st.clues.forEach((v, k) => {
+    $('c' + k).value = v;
+    $('o' + k).textContent = `${v.toFixed(2)} ft`;
+  });
   const edited = st.clues.some((v, k) => Math.abs(v - cur().clues[k]) > 1e-6);
-  $('edited').innerHTML = edited ? 'Clues edited: the coaches respond live, but "Points here" and replays are for the recorded possession. <button class="ghost" id="resetClues" style="min-height:32px;padding:2px 10px;font-size:13px">Reset clues</button>' : '';
+  $('edited').innerHTML = edited
+    ? `<span class="probe-badge">Custom clues <button class="probe-reset" id="resetClues">Reset</button></span>`
+    : '';
   $('calls').classList.toggle('dim', edited);
   renderCalls();
 }
+
 function renderCalls() {
   const P = meta.coaches.map(c => forward(c, st.clues));
-  const s = cur(), eps = s.plays.map(p => p.ep), best = eps.indexOf(Math.max(...eps)), rule = rulebook(st.clues);
-  $('callsBody').innerHTML = meta.plays.map((name, a) => `<tr class="play${st.play === a ? ' on' : ''}" data-a="${a}">
-    <td class="nm"><button class="pl" data-a="${a}" aria-label="Replay ${esc(name)}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 0 L10 5 L1 10Z"/></svg>${esc(name)}</button>${a === rule ? '<b class="tag">rule</b>' : ''}</td>
-    ${P.map((p, k) => `<td><div class="bar" style="--c:${COLS[k]}"><i style="width:${(100 * p[a]).toFixed(1)}%"></i><span>${p[a] >= 0.005 ? Math.round(100 * p[a]) + '%' : ''}</span></div></td>`).join('')}
-    <td class="pts${a === best ? ' best' : ''}">${eps[a].toFixed(3)}</td></tr>`).join('');
+  const tops = P.map(p => p.indexOf(Math.max(...p)));
+  const s = cur();
+  const eps = s.plays.map(p => p.ep);
+  const bestEp = Math.max(...eps);
+  const rule = rulebook(st.clues);
+
+  $('callsBody').innerHTML = meta.plays.map((name, a) => `
+    <tr class="play${st.play === a ? ' on' : ''}" data-a="${a}">
+      <td>
+        <div class="play-cell">
+          <svg class="tri" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 0.5 L7.5 4 L1 7.5Z"/></svg>
+          <span class="play-name">${esc(name)}</span>
+          ${a === rule ? '<span class="rule-tag">rule</span>' : ''}
+        </div>
+      </td>
+      ${P.map((p, k) => {
+        const pct = Math.round(100 * p[a]);
+        const isTop = a === tops[k];
+        return `<td>
+          <div class="prob-cell">
+            <div class="track" style="--c:${COACH_VARS[k]}"><i style="width:${(100 * p[a]).toFixed(1)}%"></i></div>
+            <span class="pct${isTop ? ' top' : ''}">${p[a] >= 0.005 ? pct + '%' : '–'}</span>
+          </div>
+        </td>`;
+      }).join('')}
+      <td class="ep-cell${eps[a] === bestEp ? ' best' : ''}">${eps[a].toFixed(3)}</td>
+    </tr>`
+  ).join('');
 }
+
 function renderSettings() {
   const s = cur(), d = meta.defenses[st.d], t = s.settings;
-  const how = st.d === 4 ? `${t.helps ? 'helps' : 'no help'} on drives, ${t.screen === 'switch' ? 'switches screens' : t.screen === 'over' ? 'fights over screens' : 'goes under screens'}` : SCHEME[d];
-  $('settings').textContent = `${d[0].toUpperCase() + d.slice(1)}: on-ball cushion ${t.on_ball_cushion} ft, off-ball cushion ${t.off_ball_cushion} ft, sag ${t.sag}, ${how}.`;
+  const how = st.d === 4
+    ? `${t.helps ? 'helps on drives' : 'no help'}, ${t.screen === 'switch' ? 'switches screens' : t.screen === 'over' ? 'over screens' : 'under screens'}`
+    : SCHEME_DESC[d];
+  $('settings').textContent = `${DEF_LABELS[st.d]} · on-ball ${t.on_ball_cushion} ft · off-ball ${t.off_ball_cushion} ft · sag ${t.sag} · ${how}`;
   $('counter').textContent = `${st.i + 1} / ${starts[d].length}`;
 }
+
+function stop() {
+  if (anim) cancelAnimationFrame(anim);
+  anim = null;
+}
+
 function showStart(keepClues) {
   stop();
   const s = cur();
@@ -284,151 +1005,262 @@ function showStart(keepClues) {
   st.play = null;
   place(s.plays[0].frames[0], null);
   $('clock').textContent = clockText(0);
-  rim.setAttribute('stroke', '#e0542a'); rim.setAttribute('stroke-width', 0.3);
+  rim.setAttribute('stroke', '#D95D24');
+  rim.setAttribute('stroke-width', 0.28);
   trails.innerHTML = '';
   flash.setAttribute('opacity', 0);
-  $('nowPlay').textContent = 'Setup, before the play is called';
-  $('result').textContent = 'Pick a play to replay it';
-  renderPicker(); renderSettings(); syncClues(); save();
+  $('nowPlay').textContent = 'Setup';
+  $('result').textContent = 'Select a play to replay';
+  $('replayActive').hidden = true;
+  renderPicker();
+  renderSettings();
+  syncClues();
 }
-function stop() { if (anim) cancelAnimationFrame(anim); anim = null; }
-function showCourt() {
-  const box = court.closest('.courtbox'), r = box.getBoundingClientRect();
-  if (r.top < 0 || r.bottom > innerHeight) {
-    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    box.scrollIntoView({block: r.height > innerHeight ? 'start' : 'center', behavior: smooth ? 'smooth' : 'auto'});
-  }
-}
-const clockText = ticks_ => `Shot clock ${Math.max(0, 24 - ticks_ * meta.tick_seconds).toFixed(1)}`;
+
 function replay(a) {
   stop();
-  st.play = a; renderCalls();
-  showCourt();
+  st.play = a;
+  renderCalls();
+  $('replayActive').hidden = false;
+
   const p = cur().plays[a], F = p.frames, E = meta.frame_every_ticks;
-  const step = E * meta.tick_seconds * 1000;
-  // the last recorded step may be a single tick (a possession that ends on an odd tick)
-  const lastStep = ((p.ticks % E) || E) * meta.tick_seconds * 1000;
-  const T = F.map((_, i) => i < F.length - 1 ? i * step : (F.length - 2) * step + lastStep);
+  const shot = p.shot_value > 0;
+  const made = p.outcome === 'shot made';
+  const shooter = shot ? (p.shooter ?? holderOf(F[F.length - 1])) : -1;
+
   $('nowPlay').textContent = meta.plays[a];
   $('result').textContent = 'Playing…';
   trails.innerHTML = '';
   flash.setAttribute('opacity', 0);
-  rim.setAttribute('stroke', '#e0542a'); rim.setAttribute('stroke-width', 0.3);
-  const shot = p.shot_value > 0, made = p.outcome === 'shot made', flyMs = 750, afterMs = 600;
-  const shooter = shot ? holderOf(F[F.length - 1]) : -1;
-  const total = T[T.length - 1];
-  // passes: solid segments while the ball is in the air between players; the dribble path stays faint
-  const path = el('polyline', {fill: 'none', stroke: '#c2410c', 'stroke-width': 0.16, 'stroke-dasharray': '0.4 0.4', opacity: 0.55}, trails);
-  let passLine = null, pts = [], prev = null, t0 = null;
+  rim.setAttribute('stroke', '#D95D24');
+  rim.setAttribute('stroke-width', 0.28);
+
   const finish = () => {
-    const out = shot ? `${made ? 'Made' : 'Missed'} ${p.shot_value}${shooter >= 0 ? ` by ${shooter + 1}` : ''}: ${Math.round(100 * p.make_chance)}% make chance`
-                     : `Turnover: ${p.outcome}`;
-    $('result').textContent = `${out} · ${p.ep.toFixed(2)} expected points`;
-    flash.textContent = shot ? (made ? '+' + p.shot_value : 'miss') : p.outcome;
-    flash.setAttribute('opacity', 1);
+    const out = shot
+      ? `${made ? 'Made' : 'Missed'} ${p.shot_value}${shooter >= 0 ? ` (#${shooter + 1})` : ''} · ${Math.round(100 * p.make_chance)}% make`
+      : `Turnover (${p.outcome})`;
+    $('result').textContent = `${out} · ${p.ep.toFixed(2)} EP`;
+    flash.textContent = shot ? (made ? `+${p.shot_value}` : 'MISS') : p.outcome.toUpperCase();
+    flash.setAttribute('fill', shot && made ? 'var(--best)' : 'var(--ink)');
+    flash.setAttribute('opacity', 0.9);
     anim = null;
   };
+
+  if (F.length < 2) {
+    place(F[0], null);
+    $('clock').textContent = clockText(p.ticks);
+    finish();
+    return;
+  }
+
+  const step = E * meta.tick_seconds * 1000;
+  const lastStep = ((p.ticks % E) || E) * meta.tick_seconds * 1000;
+  const T = F.map((_, i) => i < F.length - 1 ? i * step : (F.length - 2) * step + lastStep);
+  const total = T[T.length - 1];
+  const flyMs = 700, afterMs = 550;
+
+  const path = el('polyline', {
+    fill: 'none', stroke: '#9A3412', 'stroke-width': 0.16,
+    'stroke-dasharray': '0.4 0.4', opacity: 0.48
+  }, trails);
+  let passLine = null, pts = [], prev = null, t0 = null;
+
   const frameAt = ms => {
-    let i = 0; while (i < T.length - 2 && T[i + 1] <= ms) i++;
-    return lerpFrame(F[i], F[i + 1], Math.min(1, (ms - T[i]) / (T[i + 1] - T[i])));
+    let i = 0;
+    while (i < T.length - 2 && T[i + 1] <= ms) i++;
+    const denom = T[i + 1] - T[i] || 1;
+    return lerpFrame(F[i], F[i + 1], Math.min(1, (ms - T[i]) / denom));
   };
+
   const tickFn = now => {
     if (t0 === null) t0 = now;
     const ms = (now - t0) * st.speed;
     if (ms < total) {
       const f = frameAt(ms);
-      place(f, prev); prev = f;
+      place(f, prev);
+      prev = f;
       $('clock').textContent = clockText(ms / (meta.tick_seconds * 1000));
-      pts.push(f[20].toFixed(2) + ',' + f[21].toFixed(2)); path.setAttribute('points', pts.join(' '));
+      pts.push(f[20].toFixed(2) + ',' + f[21].toFixed(2));
+      path.setAttribute('points', pts.join(' '));
       if (f[22] === 'p') {
-        if (!passLine) passLine = el('polyline', {fill: 'none', stroke: '#c2410c', 'stroke-width': 0.32, opacity: 0.9}, trails);
+        if (!passLine) {
+          passLine = el('polyline', { fill: 'none', stroke: '#9A3412', 'stroke-width': 0.3, opacity: 0.9 }, trails);
+        }
         passLine.setAttribute('points', (passLine.getAttribute('points') || '') + ' ' + f[20].toFixed(2) + ',' + f[21].toFixed(2));
-      } else passLine = null;
+      } else {
+        passLine = null;
+      }
       anim = requestAnimationFrame(tickFn);
       return;
     }
+
     const last = F[F.length - 1];
-    if (!shot) { place(last, prev); ring.setAttribute('opacity', 0); $('clock').textContent = clockText(p.ticks); finish(); return; }
     place(last, prev);
     $('clock').textContent = clockText(p.ticks);
-    if (shooter >= 0) { ring.setAttribute('opacity', 1); ring.setAttribute('cx', last[2 * shooter]); ring.setAttribute('cy', last[2 * shooter + 1]); }
+    if (!shot) {
+      ring.setAttribute('opacity', 0);
+      finish();
+      return;
+    }
+    if (shooter >= 0) {
+      ring.setAttribute('opacity', 1);
+      ring.setAttribute('cx', last[2 * shooter]);
+      ring.setAttribute('cy', last[2 * shooter + 1]);
+    }
     const u = ms - total;
-    if (u < flyMs) {                                   // the shot: an arc to the rim, the ball growing as it rises
+    if (u < flyMs) {
       const t = u / flyMs;
       ball.setAttribute('cx', last[20] + (25 - last[20]) * t);
-      ball.setAttribute('cy', last[21] + (5.25 - last[21]) * t - Math.sin(Math.PI * t) * 3);
-      ball.setAttribute('r', 0.95 + Math.sin(Math.PI * t) * 0.45);
+      ball.setAttribute('cy', last[21] + (5.25 - last[21]) * t - Math.sin(Math.PI * t) * 2.8);
+      ball.setAttribute('r', 0.72 + Math.sin(Math.PI * t) * 0.38);
       anim = requestAnimationFrame(tickFn);
-    } else if (u < flyMs + afterMs) {                  // made: through the net; missed: off the rim
+    } else if (u < flyMs + afterMs) {
       const t = (u - flyMs) / afterMs;
       if (made) {
-        ball.setAttribute('cx', 25); ball.setAttribute('cy', 5.25 - 1.6 * t); ball.setAttribute('r', 0.95 - 0.35 * t);
-        rim.setAttribute('stroke', '#1D9E75'); rim.setAttribute('stroke-width', 0.5);
+        ball.setAttribute('cx', 25);
+        ball.setAttribute('cy', 5.25 - 1.5 * t);
+        ball.setAttribute('r', 0.72 - 0.25 * t);
+        rim.setAttribute('stroke', 'var(--best)');
+        rim.setAttribute('stroke-width', 0.45);
       } else {
         const side = last[20] < 25 ? 1 : -1;
-        ball.setAttribute('cx', 25 + side * 4 * t); ball.setAttribute('cy', 5.25 + 4 * t - Math.sin(Math.PI * t) * 2);
-        ball.setAttribute('r', 0.95);
+        ball.setAttribute('cx', 25 + side * 3.8 * t);
+        ball.setAttribute('cy', 5.25 + 3.8 * t - Math.sin(Math.PI * t) * 1.8);
+        ball.setAttribute('r', 0.72);
       }
       anim = requestAnimationFrame(tickFn);
-    } else {                                           // rest where the ball ended up
+    } else {
       const side = last[20] < 25 ? 1 : -1;
-      ball.setAttribute('cx', made ? 25 : 25 + side * 4); ball.setAttribute('cy', made ? 3.65 : 9.25);
-      ball.setAttribute('r', made ? 0.6 : 0.95);
+      ball.setAttribute('cx', made ? 25 : 25 + side * 3.8);
+      ball.setAttribute('cy', made ? 3.75 : 9.05);
+      ball.setAttribute('r', made ? 0.48 : 0.72);
       finish();
     }
   };
   anim = requestAnimationFrame(tickFn);
 }
-function renderAverages() {
+
+function renderBenchmarks() {
   const keys = ['rulebook expert', ...meta.coaches.map(c => c.name)];
-  const labels = ['Rulebook', 'Imitation student', 'RL coach', 'RL, mix-and-match'];
-  const cols = ['#8a97a8', ...COLS];
-  const lo = 0.5, hi = 1.1, w = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
-  $('multi').innerHTML = meta.defenses.map(d => {
-    const a = meta.averages[d], vals = keys.map(k => a[k]), top = Math.max(...vals);
-    return `<div class="card"><h3>${esc(d[0].toUpperCase() + d.slice(1))}</h3>
-      ${keys.map((k, i) => `<div class="hb" style="--c:${cols[i]}"><span>${labels[i]}</span><span class="t"><i style="width:${w(a[k])}%"></i></span><b${a[k] === top ? ' class="best"' : ''}>${a[k].toFixed(2)}</b></div>`).join('')}
-      <div class="hb" style="--c:var(--soft)"><span>Best fixed play</span><span class="t"><i style="width:${w(a['best single play'][1])}%"></i></span><b>${a['best single play'][1].toFixed(2)}</b></div>
-      <p class="note" style="margin-top:4px">Best fixed play here: ${esc(a['best single play'][0])}.</p></div>`;
+  const cols = ['var(--c-rule)', ...COACH_VARS];
+  const lo = 0.55, hi = 1.10;
+  const pct = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
+  const ticks = [0.60, 0.70, 0.80, 0.90, 1.00, 1.10];
+
+  const rowsHtml = meta.defenses.map((d, di) => {
+    const a = meta.averages[d];
+    const vals = keys.map(k => a[k]);
+    const minV = Math.min(...vals, a['best single play'][1]);
+    const maxV = Math.max(...vals, a['best single play'][1]);
+    return `<div class="dp-row">
+      <div class="dp-label">
+        <strong>${esc(DEF_LABELS[di])}</strong>
+        <span>n = ${a.starts}</span>
+      </div>
+      <div class="dp-track">
+        ${ticks.map(t => `<i class="dp-grid" style="left:${pct(t)}%"></i>`).join('')}
+        <i class="dp-span" style="left:${pct(minV)}%;width:${pct(maxV) - pct(minV)}%"></i>
+        <i class="dp-fixed" style="left:${pct(a['best single play'][1])}%" title="Best fixed play (${esc(a['best single play'][0])}): ${a['best single play'][1].toFixed(3)}"></i>
+        ${keys.map((k, i) => `<i class="dp-dot${i === 0 ? ' hollow' : ''}" style="left:${pct(a[k])}%;--c:${cols[i]}" title="${esc(k)}: ${a[k].toFixed(3)}"></i>`).join('')}
+      </div>
+    </div>`;
+  }).join('');
+
+  const axisHtml = `<div class="dp-axis">
+    <div></div>
+    <div class="dp-ticks">${ticks.map(t => `<span style="left:${pct(t)}%">${t.toFixed(2)}</span>`).join('')}</div>
+  </div>`;
+
+  $('benchmarksPlot').innerHTML = rowsHtml + axisHtml;
+
+  $('benchmarksBody').innerHTML = meta.defenses.map((d, di) => {
+    const a = meta.averages[d];
+    const vals = keys.map(k => a[k]);
+    const top = Math.max(...vals);
+    return `<tr>
+      <td>${esc(DEF_LABELS[di])}</td>
+      <td>${a.starts}</td>
+      ${vals.map(v => `<td${v === top ? ' class="best"' : ''}>${v.toFixed(3)}</td>`).join('')}
+      <td class="fixed-play">${a['best single play'][1].toFixed(3)} (${esc(a['best single play'][0])})</td>
+    </tr>`;
   }).join('');
 }
 
-// ---- state kept across a page reload ----
-function save() { const h = window.claude?.hot; h?.snapshot?.(() => ({d: st.d, i: st.i, clues: st.clues, speed: st.speed})); }
+// ---- Events ----
+$('picker').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  st.d = +b.dataset.d;
+  st.i = st.d === 4 ? Math.floor(Math.random() * starts[meta.defenses[4]].length) : 0;
+  showStart();
+});
 
-// ---- events ----
-$('picker').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.d = +b.dataset.d; st.i = st.d === 4 ? Math.floor(Math.random() * starts[meta.defenses[4]].length) : 0; showStart(); });
-$('next').addEventListener('click', () => { st.i = (st.i + 1) % starts[meta.defenses[st.d]].length; showStart(); });
-$('prev').addEventListener('click', () => { const n = starts[meta.defenses[st.d]].length; st.i = (st.i - 1 + n) % n; showStart(); });
-$('speed').addEventListener('click', () => { st.speed = st.speed === 1 ? 0.5 : st.speed === 0.5 ? 2 : 1; $('speed').textContent = `Speed ${st.speed}×`; save(); });
-$('clues').addEventListener('input', e => { const k = +e.target.id.slice(1); st.clues[k] = +e.target.value; syncClues(); save(); });
-$('edited').addEventListener('click', e => { if (e.target.id === 'resetClues') { st.clues = cur().clues.slice(); syncClues(); save(); } });
-$('callsBody').addEventListener('click', e => { const r = e.target.closest('tr'); if (r) replay(+r.dataset.a); });
-const argmax = v => v.indexOf(Math.max(...v));
-$('playRL').addEventListener('click', () => replay(argmax(forward(meta.coaches[1], st.clues))));
-$('playRule').addEventListener('click', () => replay(rulebook(st.clues)));
+$('next').addEventListener('click', () => {
+  st.i = (st.i + 1) % starts[meta.defenses[st.d]].length;
+  showStart();
+});
 
-// ---- load the recorded data, with progress ----
+$('prev').addEventListener('click', () => {
+  const n = starts[meta.defenses[st.d]].length;
+  st.i = (st.i - 1 + n) % n;
+  showStart();
+});
+
+$('replayActive').addEventListener('click', () => {
+  if (st.play !== null) replay(st.play);
+});
+
+$('speed').addEventListener('click', () => {
+  st.speed = st.speed === 1 ? 0.5 : st.speed === 0.5 ? 2 : 1;
+  $('speed').textContent = `${st.speed}×`;
+});
+
+$('clues').addEventListener('input', e => {
+  if (e.target.tagName !== 'INPUT') return;
+  st.clues[+e.target.id.slice(1)] = +e.target.value;
+  syncClues();
+});
+
+$('edited').addEventListener('click', e => {
+  if (e.target.id === 'resetClues') {
+    st.clues = cur().clues.slice();
+    syncClues();
+  }
+});
+
+$('callsBody').addEventListener('click', e => {
+  const r = e.target.closest('tr');
+  if (r) replay(+r.dataset.a);
+});
+
+document.addEventListener('keydown', e => {
+  if (!meta || e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowRight') $('next').click();
+  else if (e.key === 'ArrowLeft') $('prev').click();
+});
+
+// ---- Load data ----
 async function load() {
-  $('result').textContent = 'Loading recorded possessions…';
   const res = await fetch('coach_explorer_data.json');
-  const reader = res.body.getReader(), parts = []; let got = 0;
-  for (;;) { const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length; $('result').textContent = `Loading recorded possessions… ${(got / 1e6).toFixed(1)} MB`; }
-  const blob = new Blob(parts), arr = JSON.parse(await blob.text());
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const arr = await res.json();
   meta = arr[0];
   for (const d of meta.defenses) starts[d] = [];
-  arr.slice(1).forEach(s => starts[s.defense].push(s));
+  for (let i = 1; i < arr.length; i++) starts[arr[i].defense].push(arr[i]);
   const all = arr.slice(1).map(s => s.clues);
-  ranges = [0, 1, 2, 3].map(k => { const v = all.map(c => c[k]); return [Math.floor(Math.min(...v) - 0.5), Math.ceil(Math.max(...v) + 0.5)]; });
-  renderClueInputs(); renderAverages();
-  const boot = d => {
-    if (d && Number.isInteger(d.d) && d.d < meta.defenses.length) { st.d = d.d; st.i = Math.min(d.i | 0, starts[meta.defenses[d.d]].length - 1); st.speed = d.speed || 1; $('speed').textContent = `Speed ${st.speed}×`; }
-    showStart(); if (d?.clues?.length === 4) { st.clues = d.clues; syncClues(); }
-  };
-  const h = window.claude?.hot;
-  if (h?.ready) h.ready(boot); else boot(h?.data);
+  ranges = [0, 1, 2, 3].map(k => {
+    const v = all.map(c => c[k]);
+    return [Math.floor(Math.min(...v) - 0.5), Math.ceil(Math.max(...v) + 0.5)];
+  });
+  renderClueInputs();
+  renderBenchmarks();
+  showStart();
 }
-load().catch(err => { $('result').textContent = 'Could not load the recorded possessions. If you opened this as a file, serve the folder instead (python -m http.server -d explorer).'; console.error(err); });
+
+load().catch(err => {
+  $('result').textContent = 'Could not load coach_explorer_data.json (serve via python -m http.server -d explorer)';
+  console.error(err);
+});
 }
 </script>
 </body>
