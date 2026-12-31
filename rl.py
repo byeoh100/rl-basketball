@@ -23,12 +23,16 @@ Design decisions (made together):
   - three runs, same budget and seeds, beta = 0, 0.05, 0.5
 Evaluation: the same 1,500 held-out starts as step 4 (eval_table.npz), where every
 play's score is known, so a policy's value is computed exactly: sum of pi x score.
-Run:  python rl.py   (writes rl_policy_beta*.pt and rl_report.png)
+Run:  python rl.py   (writes rl_policy_beta*.pt, rl_report.png, and one log per run in runs/)
 """
 from __future__ import annotations
 
 import copy
+import json
+import os
+import subprocess
 import time
+from dataclasses import asdict, dataclass
 from multiprocessing import Pool
 
 import numpy as np
@@ -39,12 +43,53 @@ from imitation import Policy, ci, rulebook, score_table
 from plays import PLAY_NAMES
 
 N_PLAYS = len(PLAY_NAMES)
-GROUP = 8
-STARTS_PER_BATCH = 32
-BUDGET = 20000              # simulated possessions per run
-TRAIN_SEED = 400000         # disjoint from demonstrations (100k, 200k) and evaluation (70k)
 BETAS = (0.0, 0.05, 0.5)
-LR = 1e-3
+
+
+@dataclass(frozen=True)
+class RLConfig:
+    """Every setting of one training run, in one place (logged with the results)."""
+    beta: float = 0.0
+    seed: int = 0                     # torch init, play sampling, AND which training starts
+    group: int = 8
+    starts_per_batch: int = 32
+    budget: int = 20000               # simulated possessions
+    lr: float = 1e-3
+    train_seed: int = 400000          # disjoint from demonstrations (100k-200k) and evaluation (70k)
+    seed_spacing: int = 25000         # seed k trains on starts train_seed + k x spacing onward
+    eval_every: int = 320             # evaluate after about this many groups
+
+    @property
+    def first_start(self) -> int:
+        return self.train_seed + self.seed * self.seed_spacing
+
+    @property
+    def name(self) -> str:
+        return f"beta{self.beta:g}" + ("" if self.seed == 0 else f"_seed{self.seed}")
+
+
+def code_version() -> str:
+    """The git commit, marked 'dirty' if files have uncommitted changes."""
+    try:
+        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True,
+                               text=True).stdout.strip()
+        return (commit or "unknown") + ("-dirty" if dirty else "")
+    except OSError:
+        return "unknown"
+
+
+def write_log(cfg: RLConfig, curve: list, final: dict, seconds: float, folder: str = "runs") -> str:
+    """One JSON file per run: settings, code version, learning curve, held-out results."""
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"rl_{cfg.name}.json")
+    with open(path, "w") as f:
+        json.dump({"config": asdict(cfg), "code_version": code_version(), "seconds": round(seconds, 1),
+                   "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                   "curve": [dict(zip(("possessions", "held_out_points", "kl", "agree_with_expert",
+                                       "identical_groups"), [None if v != v else float(v) for v in c])) for c in curve],
+                   "held_out": final}, f, indent=1)
+    return path
 
 
 def play_out(job: tuple[int, tuple[int, ...]]) -> list[float]:
@@ -93,23 +138,24 @@ def evaluate(policy: Policy, ref: Policy, table: dict, expert: np.ndarray) -> di
             "kl": k, "agree": (P.argmax(1) == expert).mean(), "P": P}
 
 
-def train(beta: float, pool: Pool, table: dict, expert: np.ndarray, seed: int = 0) -> tuple[Policy, list]:
-    torch.manual_seed(seed)
+def train(cfg: RLConfig, pool: Pool, table: dict, expert: np.ndarray) -> tuple[Policy, list]:
+    torch.manual_seed(cfg.seed)
     ref = load_imitation().eval()
     policy = copy.deepcopy(ref).train()
-    opt = torch.optim.Adam(policy.net.parameters(), lr=LR)
+    opt = torch.optim.Adam(policy.net.parameters(), lr=cfg.lr)
     env = CoachEnv()
-    rng = np.random.default_rng(seed)
-    used, next_seed, curve, identical = 0, TRAIN_SEED, [], []
+    rng = np.random.default_rng(cfg.seed)
+    used, next_seed, curve, identical = 0, cfg.first_start, [], []
     e = evaluate(policy, ref, table, expert)
     curve.append((0, e["sampled"].mean(), e["kl"], e["agree"], np.nan))
-    while used < BUDGET:
-        seeds = list(range(next_seed, next_seed + STARTS_PER_BATCH))
-        next_seed += STARTS_PER_BATCH
+    while used < cfg.budget:
+        seeds = list(range(next_seed, next_seed + cfg.starts_per_batch))
+        next_seed += cfg.starts_per_batch
+        assert next_seed <= cfg.first_start + cfg.seed_spacing, "training starts would overlap the next seed's"
         clues = np.array([env.reset(seed=s)[0] for s in seeds], dtype=np.float32)
         logits = policy(torch.tensor(clues))
         probs = torch.softmax(logits, -1).detach().numpy()
-        groups = [rng.choice(N_PLAYS, size=GROUP, p=p / p.sum()) for p in probs]
+        groups = [rng.choice(N_PLAYS, size=cfg.group, p=p / p.sum()) for p in probs]
         distinct = [tuple(sorted(set(g.tolist()))) for g in groups]
         scores = pool.map(play_out, list(zip(seeds, distinct)))
         used += sum(len(d) for d in distinct)
@@ -117,11 +163,11 @@ def train(beta: float, pool: Pool, table: dict, expert: np.ndarray, seed: int = 
         rewards = [np.array([s[d.index(a)] for a in g]) for g, d, s in zip(groups, distinct, scores)]
         with torch.no_grad():
             ref_logits = ref(torch.tensor(clues))
-        loss = grpo_loss(logits, ref_logits, groups, rewards, beta)
+        loss = grpo_loss(logits, ref_logits, groups, rewards, cfg.beta)
         opt.zero_grad()
         loss.backward()
         opt.step()
-        if len(identical) >= 320 or used >= BUDGET:
+        if len(identical) >= cfg.eval_every or used >= cfg.budget:
             e = evaluate(policy, ref, table, expert)
             curve.append((used, e["sampled"].mean(), e["kl"], e["agree"], np.mean(identical)))
             identical = []
@@ -145,10 +191,14 @@ if __name__ == "__main__":
     results = {}
     with Pool(2) as pool:
         for beta in BETAS:
+            cfg = RLConfig(beta=beta)
             t = time.time()
-            policy, curve = train(beta, pool, table, expert)
-            torch.save(policy.state_dict(), f"rl_policy_beta{beta:g}.pt")
+            policy, curve = train(cfg, pool, table, expert)
+            torch.save(policy.state_dict(), f"rl_policy_{cfg.name}.pt")
             results[beta] = (evaluate(policy, ref, table, expert), curve)
+            e = results[beta][0]
+            write_log(cfg, curve, {"points_sampled": float(e["sampled"].mean()), "points_greedy": float(e["greedy"].mean()),
+                                   "kl": e["kl"], "agree_with_expert": float(e["agree"])}, time.time() - t)
             first, last = curve[1][4], curve[-1][4]
             print(f"beta {beta:g}: {time.time() - t:.0f} s, {curve[-1][0]} possessions; "
                   f"groups that were all one play: {100 * first:.0f}% at the start, {100 * last:.0f}% at the end")

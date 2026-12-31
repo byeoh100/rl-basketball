@@ -35,7 +35,7 @@ import numpy as np
 from ball import throw_pass
 from decisions import (contained_choice, decide_shot, lane_is_open, pick_drive_side, pick_open_shooter,
                        should_counter)
-from defense import SCHEMES, defender_of, defender_target
+from defense import N_TRAINING_SCHEMES, SCHEMES, defender_of, defender_target
 from moves import counter, drive_target, is_contained, reset_done, start_drive, start_reset, track_drive
 from physics import stagger_reactions
 from shot import LAYUP_RANGE, nearest_defender_gap, start_shot
@@ -70,7 +70,7 @@ def set_up_possession(seed: int, scheme_id: int | None = None, position_jitter: 
     """
     rng = np.random.default_rng(seed)
     if scheme_id is None:
-        scheme_id = int(rng.integers(3))          # version 1: the defense picks at random
+        scheme_id = int(rng.integers(N_TRAINING_SCHEMES))   # the defense picks at random (never the hybrid)
     spots = [np.array(FORMATION[i], dtype=float) for i in range(PLAYERS_PER_TEAM)]
     if position_jitter > 0:
         for i, spot in enumerate(spots):

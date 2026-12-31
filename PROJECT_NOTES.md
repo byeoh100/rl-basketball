@@ -214,6 +214,16 @@ Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells 
 - beta 0: groups that were all one play went 19% -> 83% as it became sure: GRPO's signal dries up as the policy converges (beta 0.05: 18% -> 22%).
 - 118-178 s per run on 2 cores.
 
+**Coach step 6 (evaluation and robustness), parts 1, 2, 4: built Dec 30.** `robustness.py`, `test_robustness.py`, `robustness_report.png`, `eval_noisier.npz`, `eval_hybrid.npz`, `runs/` (JSON logs), `rl_policy_beta0_seed{1-4}.pt`.
+- Config + logs: `rl.RLConfig` (frozen dataclass: every setting of a run; the seed also picks the training starts, 25,000 apart so seeds never share starts). Each run writes `runs/rl_<name>.json` (config, git commit + "dirty" flag, learning curve, held-out results). The beta 0.05 / 0.5 runs from step 5 predate logging (no log).
+- Seeds: beta 0 retrained with 5 seeds: 0.918, 0.921, 0.921, 0.922, 0.920 (spread 0.004): not luck. Seed 0 reproduced step 5's run exactly (0.9178).
+- New defense "hybrid" (tight on the ball, sagging off it: Scheme(3.0, 4.0, 0.70, helps, over)), never drawn in training (`N_TRAINING_SCHEMES = 3`; old seeds replay unchanged). Clues: cushion ~3 like tight man, sag ~4.2 like sagging man.
+- Results (expected points; all 7 plays scored from each start, same randomness):
+  - training world: RL beta 0 0.920 (+0.102 +/- 0.016 vs student; +0.043 +/- 0.012 vs always pick and roll left); surrogate coach 0.939.
+  - noisier world (2x spreads): RL beta 0 0.836 = always pick and roll left (-0.000 +/- 0.018); its edge is gone. Surrogate coach holds up: 0.900. Student 0.817.
+  - hybrid: RL beta 0 is the WORST coach, 0.791 (-0.048 +/- 0.024 vs the student): it calls isolation 93% (the clues' sag looks like sagging man, where it learned isolation). Best play there is pick and pop left 0.831. Rulebook 0.847, student 0.839, RL beta 0.05 0.841.
+- Lessons: (1) the unanchored RL coach overfit its training world: sharp, confident rules tuned to the training ranges; (2) the KL anchor that cost points in training (beta 0.05: 0.862 vs 0.920) protected it on the new opponent (0.841 vs 0.791): the RLHF argument for the anchor, measured; (3) why the surrogate coach generalizes better under more noise is not yet explained (a guess: it models outcomes, not just the best play, so its play rankings move smoothly with the clues).
+
 **Next: the play-calling coach** (the pivot to interview topics). Each episode is one possession; the coach sees clues about the defense, picks one of the 7 plays, and gets the possession's expected points as reward.
 1. Environment wrapper (`reset`/`step`), observation of clues rather than the scheme's name: RL environments.
 2. Fast rollouts across both cores, batched decisions, throughput measured: inference.

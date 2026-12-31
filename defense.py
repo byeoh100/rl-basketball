@@ -34,7 +34,8 @@ import numpy as np
 from state import (HOOP, GameState, Held, Pass, PlayerState, Team, ball_position, distance_to_hoop, guarded_man,
                    has_beaten, vlen)
 
-SCHEME_NAMES = ["tight man", "sagging man", "switch everything"]
+SCHEME_NAMES = ["tight man", "sagging man", "switch everything", "hybrid"]
+N_TRAINING_SCHEMES = 3      # the defense picks among the first 3; "hybrid" is only for robustness tests (step 6)
 
 
 @dataclass
@@ -53,7 +54,10 @@ class Scheme:
 # timer fix, defenders were secretly 0.1 s slower and it took 4.45 ft.)
 SCHEMES = [Scheme(3.0, 3.5, 0.0, False, "over"),    # tight man stays home: no sagging
            Scheme(5.0, 4.0, 0.70, True, "under"),
-           Scheme(4.0, 3.5, 0.35, False, "switch")]
+           Scheme(4.0, 3.5, 0.35, False, "switch"),
+           # never seen in training (coach step 6): tight man on the ball, sagging man off it.
+           # Splits the clues: the cushion says "pressure", the sag says "sagging".
+           Scheme(3.0, 4.0, 0.70, True, "over")]
 CHASE_CUSHION_PER_FTS = 0.1     # extra cushion per ft/s of the man's speed...
 CHASE_CUSHION_MAX = 2.0         # ...up to 2 ft more at a sprint, so a chaser has room to react
 

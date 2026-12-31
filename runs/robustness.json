@@ -1,0 +1,96 @@
+{
+ "code_version": "66706b4-dirty",
+ "time": "2026-12-30 23:56:07",
+ "worlds": {
+  "training world": {
+   "starts": 1500,
+   "best fixed play here (hindsight)": [
+    "pick and roll left",
+    0.8777005076408386
+   ],
+   "coaches": {
+    "rulebook expert": 0.8091336488723755,
+    "always pick and roll left": 0.8777005076408386,
+    "imitation student": 0.8186798691749573,
+    "RL beta 0.05": 0.8618996739387512,
+    "RL beta 0 (5 seeds)": 0.9202856421470642,
+    "surrogate coach": 0.9385741949081421
+   },
+   "RL beta 0 seeds": [
+    0.9178272485733032,
+    0.9209468364715576,
+    0.9207208752632141,
+    0.9216375350952148,
+    0.9202957153320312
+   ],
+   "RL beta 0 vs imitation student": [
+    0.10160573571920395,
+    0.01636455406131791
+   ],
+   "RL beta 0 vs always the fixed play": [
+    0.04258517920970917,
+    0.012387264292809006
+   ]
+  },
+  "noisier world": {
+   "starts": 1000,
+   "best fixed play here (hindsight)": [
+    "isolation",
+    0.8566448693009154
+   ],
+   "coaches": {
+    "rulebook expert": 0.8172007204532076,
+    "always pick and roll left": 0.8361718503042318,
+    "imitation student": 0.816910528899697,
+    "RL beta 0.05": 0.8349926830047041,
+    "RL beta 0 (5 seeds)": 0.8358531731741274,
+    "surrogate coach": 0.8996276276017782
+   },
+   "RL beta 0 seeds": [
+    0.8318730675524546,
+    0.8357471533160767,
+    0.8380938568810975,
+    0.8374343025761297,
+    0.8361174855448787
+   ],
+   "RL beta 0 vs imitation student": [
+    0.01894264427443041,
+    0.02238696361759088
+   ],
+   "RL beta 0 vs always the fixed play": [
+    -0.0003186771301045077,
+    0.017994427761632414
+   ]
+  },
+  "new opponent (hybrid)": {
+   "starts": 1000,
+   "best fixed play here (hindsight)": [
+    "pick and pop left",
+    0.8307773277386621
+   ],
+   "coaches": {
+    "rulebook expert": 0.8469567285069581,
+    "always pick and roll left": 0.8273594901637482,
+    "imitation student": 0.8387240934710641,
+    "RL beta 0.05": 0.8405475202359399,
+    "RL beta 0 (5 seeds)": 0.7908571900449178,
+    "surrogate coach": 0.8281102137388047
+   },
+   "RL beta 0 seeds": [
+    0.7928972785174699,
+    0.7926853729428405,
+    0.7908219704756574,
+    0.789005158627212,
+    0.7888761696614098
+   ],
+   "RL beta 0 vs imitation student": [
+    -0.04786690342614624,
+    0.023917253594475007
+   ],
+   "RL beta 0 vs always the fixed play": [
+    -0.03650230011883018,
+    0.025290930881506954
+   ]
+  }
+ }
+}

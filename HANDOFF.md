@@ -48,6 +48,9 @@ imitation.py: rulebook expert (sag>3.5 or cushion>4.5 -> pick and pop left; cush
 ## Coach step 5 DONE (Dec 30)
 rl.py: GRPO-style REINFORCE from imitation_policy.pt: groups of 8 sampled plays per start, same seed, distinct plays simulated once, adv = r - group mean (no std), + beta*KL(pi||imitation), no clipping, real-sim reward, 20k possessions/run. Held-out (eval_table.npz): student 0.819; beta 0 0.918 (KL 2.77; dropped backdoor vs tight man, isolation vs sagging); beta 0.05 0.862; beta 0.5 0.823. Surrogate coach 0.939, always PnR left 0.878. 94 tests.
 
+## Coach step 6 parts 1,2,4 DONE (Dec 30)
+robustness.py. RLConfig + runs/*.json logs (git version). beta 0 x5 seeds: 0.918-0.922 (seed 0 reproduced exactly). Unseen "hybrid" defense (scheme 3, never drawn in training). Noisier world (2x spreads): RL beta 0 0.836 = fixed play; surrogate coach 0.900. Hybrid: RL beta 0 worst 0.791 (isolation 93%), beta 0.05 0.841, rulebook 0.847. The KL anchor bought robustness. Part 3 (domain randomization) next. 98 tests.
+
 ## Next: play-calling coach (interview-topic project)
 Episode = 1 possession; obs = clues about the defense (not the scheme id); action = 1 of 7 plays; reward = expected points. Steps:
 1. Env wrapper reset/step [RL envs]. MUST add start-position / defense-parameter variation: only 3 unique starts now -> a learner memorizes a 3-row table.
