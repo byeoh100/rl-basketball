@@ -84,11 +84,12 @@ class CoachEnv(gym.Env):
 
     def __init__(self, position_jitter: float = POSITION_JITTER, cushion_spread: float = CUSHION_SPREAD,
                  sag_spread: float = SAG_SPREAD, off_ball_spread: float = OFF_BALL_SPREAD,
-                 scheme_id: int | None = None):
+                 scheme_id: int | None = None, randomize_defense: bool = False):
         super().__init__()
         self.position_jitter, self.cushion_spread, self.sag_spread = position_jitter, cushion_spread, sag_spread
         self.off_ball_spread = off_ball_spread
         self.fixed_scheme = scheme_id                  # None = the defense picks at random each possession
+        self.randomize_defense = randomize_defense     # mix-and-match defenses (domain randomization, step 6)
         self.action_space = spaces.Discrete(len(PLAYS))
         self.observation_space = spaces.Box(low=0.0, high=60.0, shape=(len(CLUE_NAMES),), dtype=np.float32)
         self.state: GameState | None = None
@@ -98,7 +99,8 @@ class CoachEnv(gym.Env):
         super().reset(seed=seed)                       # seeds self.np_random
         sim_seed = int(self.np_random.integers(2**31 - 1))   # one seed -> the whole possession, reproducibly
         self.state = set_up_possession(sim_seed, self.fixed_scheme, self.position_jitter,
-                                       self.cushion_spread, self.sag_spread, self.off_ball_spread)
+                                       self.cushion_spread, self.sag_spread, self.off_ball_spread,
+                                       self.randomize_defense)
         self._obs = clues(self.state)
         return self._obs.copy(), self._info()
 
@@ -118,4 +120,5 @@ class CoachEnv(gym.Env):
     def _info(self) -> dict:
         d = self.state.defense
         return {"scheme_id": d.scheme_id, "scheme": SCHEME_NAMES[d.scheme_id],
-                "on_ball_distance": d.on_ball_distance, "cushion": d.cushion, "max_sag": d.max_sag}
+                "on_ball_distance": d.on_ball_distance, "cushion": d.cushion, "max_sag": d.max_sag,
+                "helps": d.helps, "screen": d.screen}

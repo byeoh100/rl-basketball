@@ -174,6 +174,8 @@ class DefenseState:
     on_ball_distance: float | None = None
     cushion: float | None = None          # off-ball cushion
     max_sag: float | None = None
+    helps: bool | None = None             # mix-and-match defenses (coach step 6): None = the scheme's value
+    screen: str | None = None
     # Help defense (Day 4): who left his man to stop a drive, and who rotated
     # over to cover the helper's man. Part of the state: a paused possession
     # must remember who is helping.

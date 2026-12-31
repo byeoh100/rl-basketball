@@ -1,0 +1,51 @@
+{
+ "code_version": "66706b4-dirty",
+ "time": "2026-12-31 00:14:01",
+ "worlds": {
+  "training world": {
+   "imitation student": 0.8186798691749573,
+   "RL beta 0": 0.9178272485733032,
+   "RL beta 0, randomized": 0.9190080761909485,
+   "RL beta 0.05": 0.8618996739387512,
+   "RL beta 0.05, randomized": 0.8596600890159607,
+   "RL beta 0, randomized minus RL beta 0": [
+    0.0011808176059275866,
+    0.003404080838753586
+   ],
+   "RL beta 0.05, randomized minus RL beta 0.05": [
+    -0.002239570254459977,
+    0.0030972325611019
+   ]
+  },
+  "noisier world": {
+   "imitation student": 0.816910528899697,
+   "RL beta 0": 0.8318730675524546,
+   "RL beta 0, randomized": 0.838172886801181,
+   "RL beta 0.05": 0.8349926830047041,
+   "RL beta 0.05, randomized": 0.8324424055681345,
+   "RL beta 0, randomized minus RL beta 0": [
+    0.006299819248726514,
+    0.006761674667345482
+   ],
+   "RL beta 0.05, randomized minus RL beta 0.05": [
+    -0.002550277436569454,
+    0.0033065866007674347
+   ]
+  },
+  "new opponent (hybrid)": {
+   "imitation student": 0.8387240934710641,
+   "RL beta 0": 0.7928972785174699,
+   "RL beta 0, randomized": 0.8784786048932812,
+   "RL beta 0.05": 0.8405475202359399,
+   "RL beta 0.05, randomized": 0.8506079655643128,
+   "RL beta 0, randomized minus RL beta 0": [
+    0.08558132637581138,
+    0.023324390237279207
+   ],
+   "RL beta 0.05, randomized minus RL beta 0.05": [
+    0.010060445328372815,
+    0.001605924375220845
+   ]
+  }
+ }
+}

@@ -58,6 +58,13 @@ SCHEMES = [Scheme(3.0, 3.5, 0.0, False, "over"),    # tight man stays home: no s
            # never seen in training (coach step 6): tight man on the ball, sagging man off it.
            # Splits the clues: the cushion says "pressure", the sag says "sagging".
            Scheme(3.0, 4.0, 0.70, True, "over")]
+# Mix-and-match defenses for domain randomization (coach step 6): each setting
+# drawn on its own, a little wider than the three named defenses span. The
+# hybrid (3.0, 4.0, 0.70, helps, over) falls inside: randomization covers it.
+RANDOM_ON_BALL = (2.5, 5.5)     # ft
+RANDOM_CUSHION = (2.5, 5.0)     # ft
+RANDOM_SAG = (0.0, 0.9)
+RANDOM_SCREENS = ("over", "under", "switch")
 CHASE_CUSHION_PER_FTS = 0.1     # extra cushion per ft/s of the man's speed...
 CHASE_CUSHION_MAX = 2.0         # ...up to 2 ft more at a sprint, so a chaser has room to react
 
@@ -90,7 +97,9 @@ def active_scheme(state: GameState) -> Scheme:
     return replace(base,
                    on_ball_distance=base.on_ball_distance if d.on_ball_distance is None else d.on_ball_distance,
                    cushion=base.cushion if d.cushion is None else d.cushion,
-                   max_sag=base.max_sag if d.max_sag is None else d.max_sag)
+                   max_sag=base.max_sag if d.max_sag is None else d.max_sag,
+                   helps=base.helps if d.helps is None else d.helps,
+                   screen=base.screen if d.screen is None else d.screen)
 
 
 def ball_you_man(state: GameState, man: PlayerState, scheme: Scheme) -> np.ndarray:

@@ -35,7 +35,8 @@ import numpy as np
 from ball import throw_pass
 from decisions import (contained_choice, decide_shot, lane_is_open, pick_drive_side, pick_open_shooter,
                        should_counter)
-from defense import N_TRAINING_SCHEMES, SCHEMES, defender_of, defender_target
+from defense import (N_TRAINING_SCHEMES, RANDOM_CUSHION, RANDOM_ON_BALL, RANDOM_SAG, RANDOM_SCREENS, SCHEMES,
+                     defender_of, defender_target)
 from moves import counter, drive_target, is_contained, reset_done, start_drive, start_reset, track_drive
 from physics import stagger_reactions
 from shot import LAYUP_RANGE, nearest_defender_gap, start_shot
@@ -58,7 +59,7 @@ GO_WINDOW = 1.5         # s: the give-and-go cutter's window before improvised s
 
 def set_up_possession(seed: int, scheme_id: int | None = None, position_jitter: float = 0.0,
                       cushion_spread: float = 0.0, sag_spread: float = 0.0,
-                      off_ball_spread: float = 0.0) -> GameState:
+                      off_ball_spread: float = 0.0, randomize_defense: bool = False) -> GameState:
     """
     Neutral formation; the defense picks a scheme and sets up. No play yet:
     the coach environment looks at this state BEFORE it calls the play.
@@ -67,6 +68,8 @@ def set_up_possession(seed: int, scheme_id: int | None = None, position_jitter: 
       cushion_spread   this possession's on-ball cushion = scheme value +/- this (uniform)
       sag_spread       this possession's off-ball sag = scheme value +/- this, kept in [0, 1]
       off_ball_spread  this possession's off-ball cushion = scheme value +/- this ft
+      randomize_defense  mix-and-match (coach step 6): every defense setting drawn on its own
+                       from the RANDOM_* ranges in defense.py, ignoring the scheme's values
     """
     rng = np.random.default_rng(seed)
     if scheme_id is None:
@@ -81,7 +84,13 @@ def set_up_possession(seed: int, scheme_id: int | None = None, position_jitter: 
     assignments = {PLAYERS_PER_TEAM + i: i for i in range(PLAYERS_PER_TEAM)}
     players += [PlayerState(d, Team.DEFENSE, players[o].pos.copy(), np.zeros(2)) for d, o in assignments.items()]
     defense = DefenseState(scheme_id=scheme_id, assignments=assignments)
-    if cushion_spread > 0 or sag_spread > 0 or off_ball_spread > 0:
+    if randomize_defense:
+        defense.on_ball_distance = float(rng.uniform(*RANDOM_ON_BALL))
+        defense.cushion = float(rng.uniform(*RANDOM_CUSHION))
+        defense.max_sag = float(rng.uniform(*RANDOM_SAG))
+        defense.helps = bool(rng.integers(2))
+        defense.screen = str(RANDOM_SCREENS[rng.integers(len(RANDOM_SCREENS))])
+    elif cushion_spread > 0 or sag_spread > 0 or off_ball_spread > 0:
         base = SCHEMES[scheme_id]
         defense.on_ball_distance = float(base.on_ball_distance + rng.uniform(-cushion_spread, cushion_spread))
         defense.max_sag = float(np.clip(base.max_sag + rng.uniform(-sag_spread, sag_spread), 0.0, 1.0))

@@ -58,6 +58,7 @@ class RLConfig:
     train_seed: int = 400000          # disjoint from demonstrations (100k-200k) and evaluation (70k)
     seed_spacing: int = 25000         # seed k trains on starts train_seed + k x spacing onward
     eval_every: int = 320             # evaluate after about this many groups
+    randomize_defense: bool = False   # train on mix-and-match defenses (domain randomization, step 6)
 
     @property
     def first_start(self) -> int:
@@ -65,7 +66,8 @@ class RLConfig:
 
     @property
     def name(self) -> str:
-        return f"beta{self.beta:g}" + ("" if self.seed == 0 else f"_seed{self.seed}")
+        return (f"beta{self.beta:g}" + ("" if self.seed == 0 else f"_seed{self.seed}")
+                + ("_randomized" if self.randomize_defense else ""))
 
 
 def code_version() -> str:
@@ -92,10 +94,11 @@ def write_log(cfg: RLConfig, curve: list, final: dict, seconds: float, folder: s
     return path
 
 
-def play_out(job: tuple[int, tuple[int, ...]]) -> list[float]:
-    """Expected points of each listed play from one start, all from the same seed."""
-    seed, plays = job
-    env, out = CoachEnv(), []
+def play_out(job: tuple) -> list[float]:
+    """Expected points of each listed play from one start, all from the same seed.
+    job = (seed, plays) or (seed, plays, randomize_defense)."""
+    seed, plays, randomize = (*job, False)[:3]
+    env, out = CoachEnv(randomize_defense=randomize), []
     for a in plays:
         env.reset(seed=seed)
         out.append(env.step(a)[1])
@@ -143,7 +146,7 @@ def train(cfg: RLConfig, pool: Pool, table: dict, expert: np.ndarray) -> tuple[P
     ref = load_imitation().eval()
     policy = copy.deepcopy(ref).train()
     opt = torch.optim.Adam(policy.net.parameters(), lr=cfg.lr)
-    env = CoachEnv()
+    env = CoachEnv(randomize_defense=cfg.randomize_defense)
     rng = np.random.default_rng(cfg.seed)
     used, next_seed, curve, identical = 0, cfg.first_start, [], []
     e = evaluate(policy, ref, table, expert)
@@ -157,7 +160,7 @@ def train(cfg: RLConfig, pool: Pool, table: dict, expert: np.ndarray) -> tuple[P
         probs = torch.softmax(logits, -1).detach().numpy()
         groups = [rng.choice(N_PLAYS, size=cfg.group, p=p / p.sum()) for p in probs]
         distinct = [tuple(sorted(set(g.tolist()))) for g in groups]
-        scores = pool.map(play_out, list(zip(seeds, distinct)))
+        scores = pool.map(play_out, [(s, d, cfg.randomize_defense) for s, d in zip(seeds, distinct)])
         used += sum(len(d) for d in distinct)
         identical.extend(len(d) == 1 for d in distinct)
         rewards = [np.array([s[d.index(a)] for a in g]) for g, d, s in zip(groups, distinct, scores)]

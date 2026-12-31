@@ -224,6 +224,15 @@ Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells 
   - hybrid: RL beta 0 is the WORST coach, 0.791 (-0.048 +/- 0.024 vs the student): it calls isolation 93% (the clues' sag looks like sagging man, where it learned isolation). Best play there is pick and pop left 0.831. Rulebook 0.847, student 0.839, RL beta 0.05 0.841.
 - Lessons: (1) the unanchored RL coach overfit its training world: sharp, confident rules tuned to the training ranges; (2) the KL anchor that cost points in training (beta 0.05: 0.862 vs 0.920) protected it on the new opponent (0.841 vs 0.791): the RLHF argument for the anchor, measured; (3) why the surrogate coach generalizes better under more noise is not yet explained (a guess: it models outcomes, not just the best play, so its play rankings move smoothly with the clues).
 
+**Coach step 6, part 3 (domain randomization): built Dec 31.** `domain_randomization.py`, `domain_randomization_report.png`, `rl_policy_beta{0,0.05}_randomized.pt`, `runs/rl_*_randomized.json`, `runs/domain_randomization.json`.
+- Mix-and-match defenses (`CoachEnv(randomize_defense=True)`): each possession draws on-ball cushion 2.5-5.5 ft, off-ball cushion 2.5-5.0 ft, sag 0-0.9, help yes/no, screen over/under/switch, each on its own (ranges in defense.py; DefenseState gained `helps` and `screen` overrides, read through active_scheme like the others). Off by default; old seeds replay unchanged. The hybrid falls inside the ranges (on purpose, stated up front).
+- Same start (imitation student), budget, seed; beta 0 and 0.05. Results vs the same coach trained on the three defenses:
+  - training world: no cost (beta 0: 0.919 vs 0.918, +0.001 +/- 0.003). Predicted a small cost; there was none.
+  - noisier world: no real gain (+0.006 +/- 0.007). Likely why: the noisier world reaches outside the randomized ranges (tight man's on-ball cushion down to 1.5 ft, sagging man's up to 6.5; off-ball cushion 1.5-6.0; sag up to 1.0), so it isn't covered. Untested guess.
+  - hybrid: beta 0 0.793 -> 0.878 (+0.086 +/- 0.023), now the best coach there (rulebook 0.847, best fixed play 0.831); calls pick and pop 46%, isolation 38%. beta 0.05: +0.010 +/- 0.002.
+- Lesson: randomization fixed exactly the shift it covered and not the one it didn't: it widens what counts as familiar rather than creating robustness from nothing.
+- Still unexplained: why the surrogate coach holds up in the noisier world (0.900).
+
 **Next: the play-calling coach** (the pivot to interview topics). Each episode is one possession; the coach sees clues about the defense, picks one of the 7 plays, and gets the possession's expected points as reward.
 1. Environment wrapper (`reset`/`step`), observation of clues rather than the scheme's name: RL environments.
 2. Fast rollouts across both cores, batched decisions, throughput measured: inference.

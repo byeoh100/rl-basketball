@@ -51,6 +51,9 @@ rl.py: GRPO-style REINFORCE from imitation_policy.pt: groups of 8 sampled plays 
 ## Coach step 6 parts 1,2,4 DONE (Dec 30)
 robustness.py. RLConfig + runs/*.json logs (git version). beta 0 x5 seeds: 0.918-0.922 (seed 0 reproduced exactly). Unseen "hybrid" defense (scheme 3, never drawn in training). Noisier world (2x spreads): RL beta 0 0.836 = fixed play; surrogate coach 0.900. Hybrid: RL beta 0 worst 0.791 (isolation 93%), beta 0.05 0.841, rulebook 0.847. The KL anchor bought robustness. Part 3 (domain randomization) next. 98 tests.
 
+## Coach step 6 part 3 DONE (Dec 31)
+domain_randomization.py: RL on mix-and-match defenses (CoachEnv(randomize_defense=True); every defense setting drawn independently). beta 0: training world 0.919 (no cost), noisier 0.838 (no gain: noisier world reaches outside the ranges), hybrid 0.793 -> 0.878 (covered, best coach there). 100 tests. Step 6 complete; next: Jan 4 discussions (LLM agents at scale, chaining simulators), then mocks.
+
 ## Next: play-calling coach (interview-topic project)
 Episode = 1 possession; obs = clues about the defense (not the scheme id); action = 1 of 7 plays; reward = expected points. Steps:
 1. Env wrapper reset/step [RL envs]. MUST add start-position / defense-parameter variation: only 3 unique starts now -> a learner memorizes a 3-row table.
