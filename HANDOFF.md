@@ -42,6 +42,9 @@ Profile: np.linalg.norm on 2-vectors = 41% of time -> state.vlen (math.hypot) in
 ## Coach step 3 DONE (Dec 30)
 surrogate.py (PyTorch): clues(standardized)+one-hot play -> 64-64 MLP -> softmax(two/three/turnover) + sigmoid make chance (2/3); EP derived. Make chance trained on make_chance at release (soft BCE), type on outcome (CE). PossessionResult now has shot_value, make_chance. 2,000 starts x 7 plays, split by start 60/20/20, early stop. Test: RMSE 0.296 (mean baseline 0.328), calibration error ~2 pts, surrogate coach +0.059+-0.034 over best single play, 0.53 us/prediction batched vs ~8 ms/possession. Gradient check by hand = autograd. 85 tests. torch from PyPI (CPU index blocked).
 
+## Coach step 4 DONE (Dec 30)
+imitation.py: rulebook expert (sag>3.5 or cushion>4.5 -> pick and pop left; cushion<3.5 -> give and go inside; else isolation), from coaching sources, not from results. Student policy 4-64-64-7, CE + label smoothing 0.1 (entropy 0.46 vs 0.02 plain). 99.8% agreement, same points as expert (0.809). Expert < always pick and roll left (0.878): backdoor vs tight man turns over 38% (our tight man doesn't overplay the lane). Surrogate coach 0.939. Step 5 starts RL from imitation_policy.pt. 89 tests.
+
 ## Next: play-calling coach (interview-topic project)
 Episode = 1 possession; obs = clues about the defense (not the scheme id); action = 1 of 7 plays; reward = expected points. Steps:
 1. Env wrapper reset/step [RL envs]. MUST add start-position / defense-parameter variation: only 3 unique starts now -> a learner memorizes a 3-row table.
