@@ -34,11 +34,11 @@ from __future__ import annotations
 
 import numpy as np
 
-from physics import PLAYER_RADIUS, REACH, REACTION_TICKS
+from physics import PLAYER_RADIUS, REACTION_TICKS
 from state import (
     ARM_REACH, COURT_WIDTH, CROSSOVER_TICKS, HALF_COURT_LENGTH, TICK_SECONDS, GameState, Held,
-    Loose, Outcome, Pass, PossessionResult, Team, ball_position, distance_to_hoop,
-    held_ball_position, is_three_pointer, shoulders, vlen, side_vector,
+    Loose, Outcome, Pass, PossessionResult, Team, ball_position,
+    held_ball_position, shoulders, vlen, side_vector,
 )
 
 PASS_SPEED = 40.0               # ft/s

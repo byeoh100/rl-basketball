@@ -113,9 +113,9 @@ def draw_gif(frames, path: str, title: str) -> None:
 
 
 if __name__ == "__main__":
-    scenarios = [(2, None, "pass to player 2 drifting to the corner", "ball_receiver2.gif"),
-                 (1, None, "cutter goes around defender 4 on the far side", "ball_cut_outside.gif"),
-                 (1, "inside", "cutter goes around defender 4 on the ball side", "ball_cut_inside.gif")]
+    scenarios = [(2, None, "pass to player 2 drifting to the corner", "media/ball_receiver2.gif"),
+                 (1, None, "cutter goes around defender 4 on the far side", "media/ball_cut_outside.gif"),
+                 (1, "inside", "cutter goes around defender 4 on the ball side", "media/ball_cut_inside.gif")]
     for receiver, cut_side, name, path in scenarios:
         results = {seed: run(seed, receiver, cut_side) for seed in range(500)}
         counts = Counter(s.result.outcome.value for s, _ in results.values())

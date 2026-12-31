@@ -216,13 +216,6 @@ def test_deflected_ball_out_of_bounds_is_a_dead_ball():
     assert s.result.outcome is Outcome.DEAD_BALL and s.result.points == 0
 
 
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("passed:", name)
-
-
 def test_no_strips_during_a_shot():
     from shot import start_shot
     s = steal_setup((22.5, 28.0), "right")
@@ -230,7 +223,6 @@ def test_no_strips_during_a_shot():
     for _ in range(30):
         check_steals(s)
     assert not s.done
-
 
 
 def test_crossover_moves_the_ball_from_the_old_hand_to_the_new_one():
@@ -247,3 +239,10 @@ def test_crossover_moves_the_ball_from_the_old_hand_to_the_new_one():
     assert np.isclose(sides[0], before)                   # starts where it was
     assert all(a > b for a, b in zip(sides, sides[1:]))   # moves steadily across
     assert sides[-1] < -1.0                               # ends in the left hand
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("passed:", name)

@@ -21,9 +21,9 @@ Design decisions (made together):
   - one update per batch of fresh samples, so no PPO/GRPO clipping
   - reward = the real sim, never the surrogate (nothing to exploit)
   - three runs, same budget and seeds, beta = 0, 0.05, 0.5
-Evaluation: the same 1,500 held-out starts as step 4 (eval_table.npz), where every
+Evaluation: the same 1,500 held-out starts as step 4 (eval/eval_table.npz), where every
 play's score is known, so a policy's value is computed exactly: sum of pi x score.
-Run:  python rl.py   (writes rl_policy_beta*.pt, rl_report.png, and one log per run in runs/)
+Run:  python rl.py   (writes models/rl_policy_beta*.pt, media/rl_report.png, and one log per run in runs/)
 """
 from __future__ import annotations
 
@@ -107,7 +107,7 @@ def play_out(job: tuple) -> list[float]:
 
 def load_imitation() -> Policy:
     p = Policy(np.zeros(4), np.ones(4))
-    p.load_state_dict(torch.load("imitation_policy.pt"))
+    p.load_state_dict(torch.load("models/imitation_policy.pt"))
     return p
 
 
@@ -188,7 +188,7 @@ if __name__ == "__main__":
     e0 = evaluate(ref, ref, table, expert)
     from surrogate import Surrogate
     sur = Surrogate(np.zeros(4), np.ones(4))
-    sur.load_state_dict(torch.load("surrogate.pt"))
+    sur.load_state_dict(torch.load("models/surrogate.pt"))
     v_sur = R[rows, sur.all_plays(C).argmax(1)]
 
     results = {}
@@ -197,7 +197,7 @@ if __name__ == "__main__":
             cfg = RLConfig(beta=beta)
             t = time.time()
             policy, curve = train(cfg, pool, table, expert)
-            torch.save(policy.state_dict(), f"rl_policy_{cfg.name}.pt")
+            torch.save(policy.state_dict(), f"models/rl_policy_{cfg.name}.pt")
             results[beta] = (evaluate(policy, ref, table, expert), curve)
             e = results[beta][0]
             write_log(cfg, curve, {"points_sampled": float(e["sampled"].mean()), "points_greedy": float(e["greedy"].mean()),
@@ -254,5 +254,5 @@ if __name__ == "__main__":
         a.grid(alpha=0.2)
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("rl_report.png", dpi=130)
-    print("\nsaved rl_policy_beta*.pt and rl_report.png")
+    fig.savefig("media/rl_report.png", dpi=130)
+    print("\nsaved models/rl_policy_beta*.pt and media/rl_report.png")

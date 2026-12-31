@@ -7,7 +7,7 @@ Day 2 demo: a screen and a backdoor cut, run twice, with and without collisions.
 - Player 1 makes a backdoor cut toward the basket. Defender 4 reacts after a pause.
 
 Run:  python demo_movement.py
-Makes movement.gif and prints how much space the screen created.
+Makes media/movement.gif and prints how much space the screen created.
 """
 import numpy as np
 
@@ -92,5 +92,5 @@ if __name__ == "__main__":
     print(f"  without collisions: {sep_without[-1]:.1f} at the end, {max(sep_without):.1f} at most")
     gaps = [np.linalg.norm(f[i] - f[j]) for f in with_c for i in range(6) for j in range(i + 1, 6)]
     print(f"Closest any two players got (collisions on): {min(gaps):.2f} ft (body width is 2.0 ft)")
-    draw_gif(with_c, "movement.gif")
-    print("Saved movement.gif")
+    draw_gif(with_c, "media/movement.gif")
+    print("Saved media/movement.gif")

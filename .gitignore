@@ -224,3 +224,5 @@ __marimo__/
 
 .DS_Store
 setup.command
+
+repomix-output.xml

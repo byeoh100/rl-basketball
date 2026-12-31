@@ -10,11 +10,12 @@ User: traditional SWE student prepping for Helm (visithelm.com, SF seed startup,
 - NEVER commit. Validate against the repo; deliver a zip of only changed/new files, tested on a clean checkout. User commits.
 - Every new drill gets a GIF. Check GIFs visually (contact sheets). Plain-language explanations. Report uncertainty (95% ranges).
 
-## Status (Dec 27)
-Repo github.com/byeoh100/rl-basketball, flat layout. main @ db492f6 (Day 5, hands). NOT committed: Day 6 (dribble moves, calibration, backboard, contained instinct, shot animation, feet) + fixes for 6 serious bugs from an outside audit. 70 tests pass.
-PIVOT (Dec 26): physics frozen (hesitation/fakes deferred). Remaining time = interview topics via the "play-calling coach" project (below).
+## Status (Dec 31)
+Repo github.com/byeoh100/rl-basketball. Coach steps 1-6 are done and committed (main @ 3b227e5). 100 tests pass.
+Physics frozen since the Dec 26 pivot (hesitation/fakes deferred). Next: Jan 4 discussions (LLM agents at scale, chaining simulators), then mock interviews.
 
 ## Files
+Layout: all .py in the root (run scripts from there; paths are relative). media/ = GIFs + report PNGs, models/ = .pt checkpoints, eval/ = cached held-out score tables (.npz), runs/ = JSON logs.
 state.py (constants, PlayerState, Ball = Held|Pass|Loose, GameState w/ RNG, hands, backboard, has_beaten, guarded_man) | physics.py (steering, avoidance, integrate, facing, collisions, random reaction, close-enough zone) | ball.py (passes, catches, deflect/intercept hazard, loose balls, steals, dribble reflex, start_crossover) | shot.py (logistic model, release, contest, shot_value_now) | defense.py (3 schemes, help/rotation, screens) | moves.py (SKILLS: drive line, counter, contained, reset) | decisions.py (PLACEHOLDER decision rules) | plays.py (5-out, 7 plays as state machines, attack(), play_possession(record)) | sim.py | render.py (poses, arms, feet, backboard, shot-flight anim) | drills.py (+NBA benchmarks) | drill_gifs.py | scenario_gifs.py | demo_plays.py | test_{physics,ball,shot,plays,drills,moves}.py.
 Tick: hold_shooter, defense_tick, meet_the_pass, set_loose_ball_chasers, physics_tick, update_dribble, ball_tick, clear_drives, shot_tick (run_play/attack before each tick). play_possession(play, seed, scheme) runs a full possession (~25 ms, ~40/s/core, 2 cores).
 
@@ -43,25 +44,16 @@ Profile: np.linalg.norm on 2-vectors = 41% of time -> state.vlen (math.hypot) in
 surrogate.py (PyTorch): clues(standardized)+one-hot play -> 64-64 MLP -> softmax(two/three/turnover) + sigmoid make chance (2/3); EP derived. Make chance trained on make_chance at release (soft BCE), type on outcome (CE). PossessionResult now has shot_value, make_chance. 2,000 starts x 7 plays, split by start 60/20/20, early stop. Test: RMSE 0.296 (mean baseline 0.328), calibration error ~2 pts, surrogate coach +0.059+-0.034 over best single play, 0.53 us/prediction batched vs ~8 ms/possession. Gradient check by hand = autograd. 85 tests. torch from PyPI (CPU index blocked).
 
 ## Coach step 4 DONE (Dec 30)
-imitation.py: rulebook expert (sag>3.5 or cushion>4.5 -> pick and pop left; cushion<3.5 -> give and go inside; else isolation), from coaching sources, not from results. Student policy 4-64-64-7, CE + label smoothing 0.2 (82% on expert's play; entropy 0.79 vs 0.02 plain; was 0.1 before step 5). 99.8% agreement, same points as expert (0.809). Expert < always pick and roll left (0.878): backdoor vs tight man turns over 38% (our tight man doesn't overplay the lane). Surrogate coach 0.939. Step 5 starts RL from imitation_policy.pt. 89 tests.
+imitation.py: rulebook expert (sag>3.5 or cushion>4.5 -> pick and pop left; cushion<3.5 -> give and go inside; else isolation), from coaching sources, not from results. Student policy 4-64-64-7, CE + label smoothing 0.2 (82% on expert's play; entropy 0.79 vs 0.02 plain; was 0.1 before step 5). 99.8% agreement, same points as expert (0.809). Expert < always pick and roll left (0.878): backdoor vs tight man turns over 38% (our tight man doesn't overplay the lane). Surrogate coach 0.939. Step 5 starts RL from models/imitation_policy.pt. 89 tests.
 
 ## Coach step 5 DONE (Dec 30)
-rl.py: GRPO-style REINFORCE from imitation_policy.pt: groups of 8 sampled plays per start, same seed, distinct plays simulated once, adv = r - group mean (no std), + beta*KL(pi||imitation), no clipping, real-sim reward, 20k possessions/run. Held-out (eval_table.npz): student 0.819; beta 0 0.918 (KL 2.77; dropped backdoor vs tight man, isolation vs sagging); beta 0.05 0.862; beta 0.5 0.823. Surrogate coach 0.939, always PnR left 0.878. 94 tests.
+rl.py: GRPO-style REINFORCE from models/imitation_policy.pt: groups of 8 sampled plays per start, same seed, distinct plays simulated once, adv = r - group mean (no std), + beta*KL(pi||imitation), no clipping, real-sim reward, 20k possessions/run. Held-out (eval/eval_table.npz): student 0.819; beta 0 0.918 (KL 2.77; dropped backdoor vs tight man, isolation vs sagging); beta 0.05 0.862; beta 0.5 0.823. Surrogate coach 0.939, always PnR left 0.878. 94 tests.
 
 ## Coach step 6 parts 1,2,4 DONE (Dec 30)
 robustness.py. RLConfig + runs/*.json logs (git version). beta 0 x5 seeds: 0.918-0.922 (seed 0 reproduced exactly). Unseen "hybrid" defense (scheme 3, never drawn in training). Noisier world (2x spreads): RL beta 0 0.836 = fixed play; surrogate coach 0.900. Hybrid: RL beta 0 worst 0.791 (isolation 93%), beta 0.05 0.841, rulebook 0.847. The KL anchor bought robustness. Part 3 (domain randomization) next. 98 tests.
 
 ## Coach step 6 part 3 DONE (Dec 31)
 domain_randomization.py: RL on mix-and-match defenses (CoachEnv(randomize_defense=True); every defense setting drawn independently). beta 0: training world 0.919 (no cost), noisier 0.838 (no gain: noisier world reaches outside the ranges), hybrid 0.793 -> 0.878 (covered, best coach there). 100 tests. Step 6 complete; next: Jan 4 discussions (LLM agents at scale, chaining simulators), then mocks.
-
-## Next: play-calling coach (interview-topic project)
-Episode = 1 possession; obs = clues about the defense (not the scheme id); action = 1 of 7 plays; reward = expected points. Steps:
-1. Env wrapper reset/step [RL envs]. MUST add start-position / defense-parameter variation: only 3 unique starts now -> a learner memorizes a 3-row table.
-2. Parallel rollouts + batched decisions, measure throughput [inference].
-3. Imitation of a hand-written expert coach [SFT analog].
-4. REINFORCE + KL penalty to the imitation policy [RLHF structure]; then a group baseline from the same start with different seeds [GRPO idea].
-5. Config, logging, held-out eval; robustness under randomized defender parameters [MLE; domain randomization / sim-to-real].
-Teach each concept first; one question at a time; ask an interview-style question after each step. Physics stays frozen.
 
 ## Known sim issues (frozen, not fixing)
 Iso strips during reflex crossovers; 0.85 pull-up bar unreachable for mid-range 2s; shot-model steps at 4 ft and 2 ft/s; contested 3s (0.82-0.92 EP) beat our plays (offense scores too little); play-state leaks (kick role, cut_side, unassigned recoverer stall, phase_time starts at 0.1); unbounded interception ray; drill-metric bugs (22-ft three rule, text-matched drive pass rate); right-hand/stagger L-R asymmetry; corner line 14.0 vs 14.2; stale docstrings; shooting 4-6 pts low.

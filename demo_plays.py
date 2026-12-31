@@ -46,5 +46,5 @@ if __name__ == "__main__":
     print("\nPick and roll left vs tight man (seed 1):")
     for e in state.events:
         print("  ", e)
-    draw_gif(frames, "play_pnr_vs_tight.gif", f"pick and roll left vs tight man: {state.result.outcome.value}")
-    print("Saved play_pnr_vs_tight.gif")
+    draw_gif(frames, "media/play_pnr_vs_tight.gif", f"pick and roll left vs tight man: {state.result.outcome.value}")
+    print("Saved media/play_pnr_vs_tight.gif")

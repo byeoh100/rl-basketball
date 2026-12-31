@@ -12,7 +12,7 @@ Coach step 6: evaluation and robustness (Dec 30-31).
   4. Config and logs: each training run writes runs/rl_<name>.json (rl.py).
 Every world is scored the same way as before: all 7 plays from each start with
 the same randomness, so a coach's value is exact given the starts.
-Run:  python robustness.py   (writes robustness_report.png, runs/robustness.json)
+Run:  python robustness.py   (writes media/robustness_report.png, runs/robustness.json)
 """
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ N_PLAYS = len(PLAY_NAMES)
 N_SEEDS = 5
 WORLDS = {  # name: (CoachEnv settings, first seed, cache file)
     "noisier world": (dict(cushion_spread=2 * CUSHION_SPREAD, sag_spread=2 * SAG_SPREAD,
-                           off_ball_spread=2 * OFF_BALL_SPREAD), 80000, "eval_noisier.npz"),
-    "new opponent (hybrid)": (dict(scheme_id=3), 90000, "eval_hybrid.npz"),
+                           off_ball_spread=2 * OFF_BALL_SPREAD), 80000, "eval/eval_noisier.npz"),
+    "new opponent (hybrid)": (dict(scheme_id=3), 90000, "eval/eval_hybrid.npz"),
 }
 
 
@@ -76,7 +76,7 @@ if __name__ == "__main__":
         tr = tables["training world"]
         expert_tr = np.array([rulebook(c) for c in tr["clues"]])
         ref = load_imitation().eval()
-        previous = load_policy("rl_policy_beta0.pt")
+        previous = load_policy("models/rl_policy_beta0.pt")
         prev_points = evaluate(previous, ref, tr, expert_tr)["sampled"].mean()
         seed_policies = []
         for seed in range(N_SEEDS):
@@ -87,7 +87,7 @@ if __name__ == "__main__":
             write_log(cfg, curve, {"points_sampled": float(e["sampled"].mean()),
                                    "points_greedy": float(e["greedy"].mean()), "kl": e["kl"],
                                    "agree_with_expert": float(e["agree"])}, time.time() - t)
-            torch.save(policy.state_dict(), f"rl_policy_{cfg.name}.pt")
+            torch.save(policy.state_dict(), f"models/rl_policy_{cfg.name}.pt")
             seed_policies.append(policy)
             print(f"  beta 0, seed {seed}: {e['sampled'].mean():.3f} held-out points, KL {e['kl']:.2f} "
                   f"({time.time() - t:.0f} s)")
@@ -96,8 +96,8 @@ if __name__ == "__main__":
 
     # 2. every coach in every world
     sur = Surrogate(np.zeros(4), np.ones(4))
-    sur.load_state_dict(torch.load("surrogate.pt"))
-    beta05 = load_policy("rl_policy_beta0.05.pt")
+    sur.load_state_dict(torch.load("models/surrogate.pt"))
+    beta05 = load_policy("models/rl_policy_beta0.05.pt")
     single = tables["training world"]["R"].mean(0).argmax()      # the best fixed play where we trained
     coaches = ["rulebook expert", "always " + PLAY_NAMES[single], "imitation student", "RL beta 0.05",
                "RL beta 0 (5 seeds)", "surrogate coach"]
@@ -161,5 +161,5 @@ if __name__ == "__main__":
     ax.grid(axis="y", alpha=0.2)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("robustness_report.png", dpi=130)
-    print(f"\nsaved robustness_report.png and runs/ logs ({time.time() - t0:.0f} s in all)")
+    fig.savefig("media/robustness_report.png", dpi=130)
+    print(f"\nsaved media/robustness_report.png and runs/ logs ({time.time() - t0:.0f} s in all)")

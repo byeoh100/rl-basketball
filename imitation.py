@@ -28,7 +28,7 @@ Design decisions (made together):
   - Demonstrations are cheap here (the rulebook only reads the clues: no
     possession has to be played out). Evaluation is in the real sim, every
     coach scored on the same held-out starts with the same randomness.
-Run:  python imitation.py [N_EVAL_STARTS]   (writes imitation_policy.pt and imitation_report.png)
+Run:  python imitation.py [N_EVAL_STARTS]   (writes models/imitation_policy.pt and media/imitation_report.png)
 """
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ def ci(x: np.ndarray) -> float:
     return 1.96 * x.std() / np.sqrt(len(x))
 
 
-def score_table(n_starts: int, cache: str = "eval_table.npz") -> dict:
+def score_table(n_starts: int, cache: str = "eval/eval_table.npz") -> dict:
     """Every play from each held-out start (same randomness for every play): R[start, play].
     Cached to a file: steps 4 and 5 score every coach on the same table."""
     try:
@@ -169,7 +169,7 @@ if __name__ == "__main__":
     single = R.mean(0).argmax()
     v_single = R[:, single]
     sur = Surrogate(np.zeros(4), np.ones(4))
-    sur.load_state_dict(torch.load("surrogate.pt"))
+    sur.load_state_dict(torch.load("models/surrogate.pt"))
     v_sur = R[rows, sur.all_plays(C).argmax(1)]
     # privileged: knows the defense's name and its best play (chosen on this same data: optimistic). Not a
     # ceiling: the clues also carry within-defense information (step 1), which the surrogate coach uses
@@ -186,7 +186,7 @@ if __name__ == "__main__":
     v_greedy = R[rows, P.argmax(1)]
     v_sampled = (P * R).sum(1)                       # exact average over the student's own randomness
     agree = (P.argmax(1) == expert).mean()
-    torch.save(student.state_dict(), "imitation_policy.pt")
+    torch.save(student.state_dict(), "models/imitation_policy.pt")
 
     print(f"\nstudent (5,000 demonstrations, trained in {train_time:.1f} s):")
     print(f"  agrees with the expert on {100 * agree:.1f}% of held-out starts")
@@ -247,5 +247,5 @@ if __name__ == "__main__":
         a.grid(alpha=0.2)
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("imitation_report.png", dpi=130)
-    print("\nsaved imitation_policy.pt and imitation_report.png")
+    fig.savefig("media/imitation_report.png", dpi=130)
+    print("\nsaved models/imitation_policy.pt and media/imitation_report.png")

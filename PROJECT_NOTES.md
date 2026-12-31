@@ -41,7 +41,7 @@ Study plan doc: https://claude.ai/artifact/1ZBrL6M3yrbzv5USyzUiF2
 
 ## 4. Architecture
 
-Flat layout: every `.py` file is in the repo root.
+Flat layout: every `.py` file is in the repo root. Generated files have their own folders: `media/` (GIFs and report images), `models/` (`.pt` checkpoints), `eval/` (cached held-out score tables), `runs/` (JSON logs). Run scripts from the repo root, since paths are relative.
 
 | File | Role |
 |---|---|
@@ -178,7 +178,7 @@ Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells 
 
 ## 7. Known issues and what's next
 
-**Coach step 1 (environment): built Dec 27.** `coach_env.py` (`CoachEnv`, a Gymnasium `Env`; passes `check_env`), `test_coach_env.py` (7 tests). Decisions: observation = 4 clues (on-ball cushion, off-ball gap, off-ball sag off the man-rim line, help-side defender's distance to the rim), never the scheme's name; variation = positions jittered up to 1.5 ft, on-ball cushion ±0.75 ft, off-ball cushion ±1 ft, sag ±0.3, all stored in `DefenseState`; reward = expected points, no shaping; every possession terminated, never truncated. `plays.set_up_possession` + `call_play` split setup from the play call (old seeds replay exactly). The first ranges (sag ±0.15, fixed off-ball cushion) left the schemes 100% identifiable; the final ranges give 91% (`coach_clues.png`).
+**Coach step 1 (environment): built Dec 27.** `coach_env.py` (`CoachEnv`, a Gymnasium `Env`; passes `check_env`), `test_coach_env.py` (7 tests). Decisions: observation = 4 clues (on-ball cushion, off-ball gap, off-ball sag off the man-rim line, help-side defender's distance to the rim), never the scheme's name; variation = positions jittered up to 1.5 ft, on-ball cushion ±0.75 ft, off-ball cushion ±1 ft, sag ±0.3, all stored in `DefenseState`; reward = expected points, no shaping; every possession terminated, never truncated. `plays.set_up_possession` + `call_play` split setup from the play call (old seeds replay exactly). The first ranges (sag ±0.15, fixed off-ball cushion) left the schemes 100% identifiable; the final ranges give 91% (`media/coach_clues.png`).
 **Finding (value of information, `coach_value_check.py`):** all 7 plays run from each of 1,200 identical starts (common random numbers), coaches judged on 400 held-out starts. Best single play (pick and roll left) 0.859; told the scheme's name +0.026 ± 0.029 (not clearly real); reading the 4 clues (nearest-neighbour) **+0.064 ± 0.030**. The clues beat the privileged label: inside tight man, a close on-ball defender flips the best play from pick and roll to isolation. Decision: keep the environment as is; there's a real signal (~7%) to learn.
 - Bug found by the 8,400-possession run: pick plays (and the give-and-go) could try to pass while the handler's own shot was in its release; guarded, with a regression test (seed 20651, pick and pop right).
 - Rollout speed preview for step 2: 8,400 possessions in 113 s on 2 cores (~74/s vs ~40/s on one).
@@ -187,10 +187,10 @@ Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells 
 - Profile: 41% of sim time was `np.linalg.norm` on 2-number vectors (480,000 calls per 60 possessions), almost all per-call overhead. `state.vlen` (math.hypot) replaces it in the sim code: 26.4 -> 38.1 possessions/s (+44%).
 - Determinism: hypot and norm differ in the last bit (max 7e-15 ft) in 17% of calls; that flips 39 of 1,400 possessions (3%), statistics unchanged (mean expected points 0.858 vs 0.859, +0.000 ± 0.002). Small differences grow over many steps; exact replay holds within one code version. New baseline accepted: calibration still 32% get-past; value check unchanged (clues +0.061 ± 0.031).
 - `rollout_bench.py`: serial 36.4/s; synchronous vector env (8 envs, 1 process) 36.4/s (a batched interface alone gains nothing); asynchronous vector env 65.3/s on 2 processes (1.80x), 66.3/s on 4 (no gain past the core count). `SAME_STEP` autoreset, since the default would waste every other call on one-step episodes.
-- `batching_experiment.py` + `batching_curve.png`: the policy network levels off near batch 128 at ~1.7M decisions/s (23x batch 1); batched 2-D lengths level off near 512 at ~139M/s (130x np.linalg.norm one at a time), dropping slightly at 4,096 (cache). Time per call is flat (fixed cost) to ~16, then grows with the batch.
+- `batching_experiment.py` + `media/batching_curve.png`: the policy network levels off near batch 128 at ~1.7M decisions/s (23x batch 1); batched 2-D lengths level off near 512 at ~139M/s (130x np.linalg.norm one at a time), dropping slightly at 4,096 (cache). Time per call is flat (fixed cost) to ~16, then grows with the batch.
 - Bottleneck: the policy decides ~25,000x faster than the sim runs possessions, so batching decisions is irrelevant here; for Helm's LLM agents it's the reverse.
 
-**Coach step 3 (surrogate model): built Dec 30.** `surrogate.py`, `test_surrogate.py`, `surrogate.pt`, `surrogate_report.png`.
+**Coach step 3 (surrogate model): built Dec 30.** `surrogate.py`, `test_surrogate.py`, `models/surrogate.pt`, `media/surrogate_report.png`.
 - Decisions: predict the outcome structure (P two-point attempt / three / turnover + make chance of each shot type; expected points derived), not just expected points; make chances learned from the make chance at release (not the made/missed coin flip, which would give up the noise reduction); PyTorch, with one gradient checked by hand (make-chance head: d loss/d w = (p - y) h; by hand -0.118204 = autograd -0.118204).
 - Results each possession now records `shot_value` and `make_chance`.
 - Data: 2,000 starts x 7 plays (common random numbers), 14,000 possessions in 112 s; split by START (60/20/20) so no start's clues appear in two splits. Early stopping at epoch 73.
@@ -198,7 +198,7 @@ Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells 
 - Speed: 70 us for one question (PyTorch's per-call overhead), 0.53 us each in a batch of 2,800, vs ~8-13 ms per simulated possession: ~15,000x faster batched.
 - PyTorch's CPU download server is blocked in the sandbox; installed from PyPI instead (larger, includes unused GPU libraries).
 
-**Coach step 4 (imitation, the SFT analog): built Dec 30.** `imitation.py`, `test_imitation.py`, `imitation_policy.pt`, `imitation_report.png`.
+**Coach step 4 (imitation, the SFT analog): built Dec 30.** `imitation.py`, `test_imitation.py`, `models/imitation_policy.pt`, `media/imitation_report.png`.
 - Expert = a rulebook from coaching sources (searched, since neither of us is a coach), written WITHOUT looking at which play scores best: sag > 3.5 ft or on-ball cushion > 4.5 ft -> pick and pop left (going under screens gives up the pop); cushion < 3.5 ft -> give and go inside (backdoor against pressure); otherwise -> isolation ("attack the switch mismatch"). Cutoffs halfway between neighbouring defenses' typical clue values. The sag cutoff was first 0.5 ft (taken from the defense's internal settings, a different scale: every defense sags > 1 ft); measured before coding and corrected to 3.5 with the user's OK.
 - Known blind spots, kept on purpose: no slip play; identical players, so a switch creates no mismatch (adding speed/reach ratings = the first future extension; skipped because physics is frozen and it would invalidate calibration and the surrogate); help_depth unused.
 - Student: 4 -> 64 -> 64 -> 7 policy, cross-entropy with label smoothing (keeps entropy for RL). First 0.1 (91% on the expert's play, 0.46 nats); raised to 0.2 in step 5's design (82%, 0.79 nats; 0.02 without smoothing; ln 7 = 1.95 is uniform). Sampled, it scores 0.819 (+0.010 over the expert). Demonstrations are cheap (only the setup is needed, 0.2 ms each).
@@ -206,7 +206,7 @@ Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells 
 - THE EXPERT IS WORSE THAN A FIXED PLAY: 0.809 vs always pick and roll left 0.878 (-0.069 +/- 0.020); surrogate coach 0.939. Almost all of it is tight man: the backdoor rule (give and go inside, 0.608) vs pick and roll left (0.814), +0.21 +/- 0.05. The give and go turns it over 38% of the time vs tight man (28% steals). Likely why: the coaching advice assumes a defender overplaying the passing lane; our tight man stays between his man and the rim, close to the passer, so the premise doesn't hold. Sagging man: expert's pick and pop 0.963 vs isolation 1.041. Switch: isolation was right (+0.016 +/- 0.023 gap, noise).
 - Imitation's ceiling is the expert: that's step 5's opening. Room: +0.13 to the surrogate coach.
 
-**Coach step 5 (RL fine-tuning, GRPO style): built Dec 30.** `rl.py`, `test_rl.py`, `rl_policy_beta{0,0.05,0.5}.pt`, `rl_report.png`, `eval_table.npz` (the 1,500 held-out starts x 7 plays, shared by steps 4-5).
+**Coach step 5 (RL fine-tuning, GRPO style): built Dec 30.** `rl.py`, `test_rl.py`, `models/rl_policy_beta{0,0.05,0.5}.pt`, `media/rl_report.png`, `eval/eval_table.npz` (the 1,500 held-out starts x 7 plays, shared by steps 4-5).
 - Design (made together): REINFORCE with a GROUP baseline (GRPO): per start sample 8 plays from the policy, play each different play once from the same seed (duplicates share the score), advantage = score - group average (not divided by the spread: a 0.01-point difference shouldn't push like a 0.5 one); loss = -mean(adv x log pi) + beta x KL(pi || imitation policy), exact KL over 7 plays. One update per fresh batch (32 starts) -> no clipping. Reward = real sim, never the surrogate. 20,000 possessions per run, three betas, same seeds. Smoothing raised to 0.2 so fewer groups are all one play (they teach nothing).
 - Held-out (policy sampling its own probabilities; vs imitation student 0.819): beta 0 -> 0.918 (+0.099 +/- 0.016, KL 2.77); beta 0.05 -> 0.862 (+0.043 +/- 0.009, KL 0.35); beta 0.5 -> 0.823 (+0.004, KL 0.01). Always pick and roll left 0.878; surrogate coach 0.939. beta 0 beats every fixed play and gets within 0.02 of the surrogate coach.
 - What it learned (beta 0): tight man: dropped the backdoor (68% -> 2%), calls pick and pop left 90% (0.807; pick and roll left 0.814 is equivalent within noise); sagging man: pick and pop -> isolation 100% (1.041, the best play there); switch: isolation 47% -> 82%. It found exactly the rulebook's two wrong rules.
@@ -214,7 +214,7 @@ Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells 
 - beta 0: groups that were all one play went 19% -> 83% as it became sure: GRPO's signal dries up as the policy converges (beta 0.05: 18% -> 22%).
 - 118-178 s per run on 2 cores.
 
-**Coach step 6 (evaluation and robustness), parts 1, 2, 4: built Dec 30.** `robustness.py`, `test_robustness.py`, `robustness_report.png`, `eval_noisier.npz`, `eval_hybrid.npz`, `runs/` (JSON logs), `rl_policy_beta0_seed{1-4}.pt`.
+**Coach step 6 (evaluation and robustness), parts 1, 2, 4: built Dec 30.** `robustness.py`, `test_robustness.py`, `media/robustness_report.png`, `eval/eval_noisier.npz`, `eval/eval_hybrid.npz`, `runs/` (JSON logs), `models/rl_policy_beta0_seed{1-4}.pt`.
 - Config + logs: `rl.RLConfig` (frozen dataclass: every setting of a run; the seed also picks the training starts, 25,000 apart so seeds never share starts). Each run writes `runs/rl_<name>.json` (config, git commit + "dirty" flag, learning curve, held-out results). The beta 0.05 / 0.5 runs from step 5 predate logging (no log).
 - Seeds: beta 0 retrained with 5 seeds: 0.918, 0.921, 0.921, 0.922, 0.920 (spread 0.004): not luck. Seed 0 reproduced step 5's run exactly (0.9178).
 - New defense "hybrid" (tight on the ball, sagging off it: Scheme(3.0, 4.0, 0.70, helps, over)), never drawn in training (`N_TRAINING_SCHEMES = 3`; old seeds replay unchanged). Clues: cushion ~3 like tight man, sag ~4.2 like sagging man.
@@ -224,7 +224,7 @@ Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells 
   - hybrid: RL beta 0 is the WORST coach, 0.791 (-0.048 +/- 0.024 vs the student): it calls isolation 93% (the clues' sag looks like sagging man, where it learned isolation). Best play there is pick and pop left 0.831. Rulebook 0.847, student 0.839, RL beta 0.05 0.841.
 - Lessons: (1) the unanchored RL coach overfit its training world: sharp, confident rules tuned to the training ranges; (2) the KL anchor that cost points in training (beta 0.05: 0.862 vs 0.920) protected it on the new opponent (0.841 vs 0.791): the RLHF argument for the anchor, measured; (3) why the surrogate coach generalizes better under more noise is not yet explained (a guess: it models outcomes, not just the best play, so its play rankings move smoothly with the clues).
 
-**Coach step 6, part 3 (domain randomization): built Dec 31.** `domain_randomization.py`, `domain_randomization_report.png`, `rl_policy_beta{0,0.05}_randomized.pt`, `runs/rl_*_randomized.json`, `runs/domain_randomization.json`.
+**Coach step 6, part 3 (domain randomization): built Dec 31.** `domain_randomization.py`, `media/domain_randomization_report.png`, `models/rl_policy_beta{0,0.05}_randomized.pt`, `runs/rl_*_randomized.json`, `runs/domain_randomization.json`.
 - Mix-and-match defenses (`CoachEnv(randomize_defense=True)`): each possession draws on-ball cushion 2.5-5.5 ft, off-ball cushion 2.5-5.0 ft, sag 0-0.9, help yes/no, screen over/under/switch, each on its own (ranges in defense.py; DefenseState gained `helps` and `screen` overrides, read through active_scheme like the others). Off by default; old seeds replay unchanged. The hybrid falls inside the ranges (on purpose, stated up front).
 - Same start (imitation student), budget, seed; beta 0 and 0.05. Results vs the same coach trained on the three defenses:
   - training world: no cost (beta 0: 0.919 vs 0.918, +0.001 +/- 0.003). Predicted a small cost; there was none.
@@ -252,7 +252,7 @@ Must fix in step 1: every possession starts from one of only **3 identical setup
 6. The interception check uses an unlimited ray (a defender behind the receiver can intercept); rare.
 7. Drill metrics: `shooting_drill` counts every shot from 22 ft or more as a three; `drive_pass_rate` finds drives by searching event text, so the pass-rate figure is unreliable.
 8. Possible left/right asymmetries: everyone starts with the ball in the right hand; the initial reaction stagger depends on player number. Small, and smaller than the noise at 60 per cell.
-9. Minor: the corner three line is 14.0 ft in the rules but drawn at 14.2; stale docstrings say shooters can be stripped; an unused import in `ball.py`; two tests in `test_ball.py` sit below `if __name__ == "__main__"` (pytest still runs them).
+9. Minor: the corner three line is 14.0 ft in the rules but drawn at 14.2; stale docstrings say shooters can be stripped.
 10. Shooting runs 4-6 points below the NBA; waits for fitting the shot model to real data. The over-screen route is jagged. The closeout decision ignores closing speed.
 
 **Roadmap after movement (from the plan doc):**

@@ -1,6 +1,6 @@
 """
 GIFs of the movement drills, to check them by eye next to the numbers.
-Run:  python drill_gifs.py   (writes drill_*.gif)
+Run:  python drill_gifs.py   (writes media/drill_*.gif)
 """
 import numpy as np
 
@@ -49,7 +49,7 @@ def lane_agility_gif():
         while np.linalg.norm(p.pos - p.target) > 0.5:
             integrate(p); t += 0.1
             frames.append(poser([p], None, f"{move}, {np.linalg.norm(p.vel):.1f} ft/s"))
-    animate(frames, [Team.OFFENSE], "drill_lane_agility.gif", f"Lane agility: {t:.1f} s (NBA combine: 11.0-11.5 s)",
+    animate(frames, [Team.OFFENSE], "media/drill_lane_agility.gif", f"Lane agility: {t:.1f} s (NBA combine: 11.0-11.5 s)",
             court=lane_court, trails=[0], figsize=(5.0, 4.8))
 
 
@@ -58,7 +58,7 @@ def slide_gif():
     def move(s, k):
         s.players[0].target = np.array([15.0 if (k // 15) % 2 == 0 else 35.0, 30.0])
     frames = record(s, 60, move, lambda s: f"sideways gap {abs(s.players[1].pos[0] - s.players[0].pos[0]):.1f} ft")
-    animate(frames, teams_of(s), "drill_defensive_slide.gif",
+    animate(frames, teams_of(s), "media/drill_defensive_slide.gif",
             "Defensive slide: ball handler 0 goes side to side, defender 1 mirrors", trails=[1])
 
 
@@ -66,7 +66,7 @@ def closeout_gif():
     s = drills.mini_game({0: (25, 31), 1: (7, 22)}, {5: ((19, 12), 1)}, holder=0)
     throw_pass(s, 1)
     frames = record(s, 20, label=lambda s: f"defender gap {np.linalg.norm(s.players[2].pos - s.players[1].pos):.1f} ft")
-    animate(frames, teams_of(s), "drill_closeout.gif",
+    animate(frames, teams_of(s), "media/drill_closeout.gif",
             "Closeout: defender 2 runs from the paint as the pass goes to 1", trails=[2])
 
 
@@ -76,7 +76,7 @@ def screen_gif(scheme, name):
         s.players[0].target = np.array([15.0, 20.0])
         s.players[1].target = s.players[1].pos.copy()
     frames = record(s, 18, move, lambda s: f"defender 2's gap {np.linalg.norm(s.players[2].pos - s.players[0].pos):.1f} ft")
-    animate(frames, teams_of(s), f"drill_screen_{name}.gif",
+    animate(frames, teams_of(s), f"media/drill_screen_{name}.gif",
             f"Screen, defender 2 goes {name}: handler 0 comes off screener 1", trails=[0, 2])
 
 
@@ -94,7 +94,7 @@ def drive_gif():
         frames.append(poser(s.players, s, f"handler {np.linalg.norm(s.players[0].vel):.1f} ft/s, "
                                           f"defender {np.linalg.norm(s.players[1].vel):.1f} ft/s, ball in {s.players[0].ball_hand} hand"))
     end = "stripped by 1" if s.done else "reached the paint"
-    animate(frames, teams_of(s), "drill_drive.gif",
+    animate(frames, teams_of(s), "media/drill_drive.gif",
             f"Straight-line drive into defender 1 (no dribble moves yet): {end}", trails=[0, 1])
 
 
@@ -112,7 +112,7 @@ def protection_gif():
         x = " CROSSOVER" if s.tick < h.crossover_until else ""
         return f"ball in {h.ball_hand} hand{x}, defender's reach to ball {hand_to_ball(d, ball_position(s)):.1f} ft"
     frames = record(s, 45, move, label)
-    animate(frames, teams_of(s), "drill_ball_protection.gif",
+    animate(frames, teams_of(s), "media/drill_ball_protection.gif",
             "Ball protection: ball stays in the hand away from defender 1", trails=[0],
             fps=5, zoom=(10, 40, 18, 40))
 
@@ -134,7 +134,7 @@ def crossover_gif(gap, name, seed_wanted_stripped):
         if s.done == seed_wanted_stripped:
             break
     frames += [frames[-1]] * 3
-    animate(frames, teams_of(s), f"drill_crossover_{name}.gif",
+    animate(frames, teams_of(s), f"media/drill_crossover_{name}.gif",
             f"Crossover {name.replace('_', ' ')} ({gap} ft): {'stripped' if s.done else 'safe'}",
             fps=4, zoom=(15, 35, 20, 38))
 
@@ -159,7 +159,7 @@ def pass_by_defender_gif():
         if isinstance(s.ball, Loose):
             break
     frames += [frames[-1]] * 4
-    animate(frames, teams_of(s), "drill_pass_deflection.gif",
+    animate(frames, teams_of(s), "media/drill_pass_deflection.gif",
             f"Pass 1.3 ft from defender 2's line: tipped by his hand, {s.result.outcome.value if s.done else 'still loose'}",
             fps=5, zoom=(2, 28, 20, 40))
 
@@ -193,8 +193,8 @@ def scripted_drive_gif(path, title, side, counter_at=None, seed=6):
 
 def drive_line_gif():
     """Two drives from the drill: one that gets past, one where the defender stays in front."""
-    scripted_drive_gif("drill_drive_line.gif", "Driving line (45 degrees, then the rim)", "right", seed=pick_seed(True))
-    scripted_drive_gif("drill_drive_line_contained.gif", "Driving line, defender contains", "right", seed=pick_seed(False))
+    scripted_drive_gif("media/drill_drive_line.gif", "Driving line (45 degrees, then the rim)", "right", seed=pick_seed(True))
+    scripted_drive_gif("media/drill_drive_line_contained.gif", "Driving line, defender contains", "right", seed=pick_seed(False))
 
 
 def pick_seed(want_beat: bool) -> int:
@@ -208,7 +208,7 @@ def pick_seed(want_beat: bool) -> int:
 
 
 def counter_gif():
-    scripted_drive_gif("drill_counter.gif", "Counter: drive right, cross over at 0.6 s", "right", counter_at=0.6)
+    scripted_drive_gif("media/drill_counter.gif", "Counter: drive right, cross over at 0.6 s", "right", counter_at=0.6)
 
 
 def contained_choice_gif():
@@ -236,7 +236,7 @@ def contained_choice_gif():
         if isinstance(s.ball, Held) and s.ball.holder != h.player_id:
             frames += [poser(s.players, s, last)] * 6
             break
-    animate(frames, teams_of(s), "drill_contained_choice.gif",
+    animate(frames, teams_of(s), "media/drill_contained_choice.gif",
             "Contained drive: the driver's instinct (pull up / pass / reset)", trails=[0, 3], fps=5)
 
 
@@ -251,7 +251,7 @@ def behind_backboard_gif():
     shot_behind, _, result = drills.baseline_drive(2, record=rec)
     frames += poser.shot_flight(final["s"], frames[-1]) or [frames[-1]] * 6
     end = result.outcome.value if result else "no shot"
-    animate(frames, [Team.OFFENSE, Team.DEFENSE], "drill_behind_backboard.gif",
+    animate(frames, [Team.OFFENSE, Team.DEFENSE], "media/drill_behind_backboard.gif",
             f"Baseline drive vs the backboard (8 s clock): {end}", trails=[0, 1], fps=5, zoom=(15, 50, 0, 25))
 
 
@@ -259,8 +259,4 @@ if __name__ == "__main__":
     lane_agility_gif(); slide_gif(); closeout_gif(); screen_gif(0, "over"); screen_gif(1, "under"); drive_gif()
     protection_gif(); crossover_gif(5.5, "with_space", False); crossover_gif(2.4, "in_his_face", True)
     pass_by_defender_gif(); drive_line_gif(); counter_gif(); contained_choice_gif(); behind_backboard_gif()
-    print("saved drill_lane_agility.gif, drill_defensive_slide.gif, drill_closeout.gif, "
-          "drill_screen_over.gif, drill_screen_under.gif, drill_drive.gif,\n      drill_ball_protection.gif, "
-          "drill_crossover_with_space.gif, drill_crossover_in_his_face.gif, drill_pass_deflection.gif,\n      "
-          "drill_drive_line.gif, drill_drive_line_contained.gif, drill_counter.gif,\n      "
-          "drill_contained_choice.gif, drill_behind_backboard.gif")
+    print("saved media/drill_*.gif")

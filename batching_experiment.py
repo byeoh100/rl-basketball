@@ -6,7 +6,7 @@ pays the fixed cost once for many items, so throughput rises steeply and then
 levels off, while each call takes longer. Two cases:
   1. the coach's policy network deciding plays for b possessions in one call
   2. 2-D vector lengths: one at a time vs b at once as an array
-Run:  python batching_experiment.py   (writes batching_curve.png)
+Run:  python batching_experiment.py   (writes media/batching_curve.png)
 """
 import math
 import time
@@ -91,5 +91,5 @@ if __name__ == "__main__":
         a.grid(alpha=0.2, which="both")
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("batching_curve.png", dpi=130)
-    print("saved batching_curve.png")
+    fig.savefig("media/batching_curve.png", dpi=130)
+    print("saved media/batching_curve.png")

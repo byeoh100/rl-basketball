@@ -19,7 +19,7 @@ Design decisions (made together):
   - PyTorch (autograd), with one gradient checked by hand (gradient_check()).
 Data: all 7 plays from each start (common random numbers), split BY START into
 train / validation / test, so no start's clues appear in two splits.
-Run:  python surrogate.py [N_STARTS]   (writes surrogate.pt and surrogate_report.png)
+Run:  python surrogate.py [N_STARTS]   (writes models/surrogate.pt and media/surrogate_report.png)
 """
 from __future__ import annotations
 
@@ -240,7 +240,7 @@ if __name__ == "__main__":
     results, calib, _ = evaluate(model, data, tr, te)
     for k, v in results.items():
         print(f"  {k:36s} {v}")
-    torch.save(model.state_dict(), "surrogate.pt")
+    torch.save(model.state_dict(), "models/surrogate.pt")
 
     import matplotlib
     matplotlib.use("Agg")
@@ -271,5 +271,5 @@ if __name__ == "__main__":
         a.grid(alpha=0.2)
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("surrogate_report.png", dpi=130)
-    print("saved surrogate.pt and surrogate_report.png")
+    fig.savefig("media/surrogate_report.png", dpi=130)
+    print("saved models/surrogate.pt and media/surrogate_report.png")

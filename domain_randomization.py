@@ -9,7 +9,7 @@ imitation student), same budget, beta 0 and 0.05. Then score it in the three
 worlds of robustness.py next to the coaches trained on the three defenses.
 Caveat, by design: the hybrid's settings fall inside the ranges, so any gain
 there is partly COVERAGE: randomization widens what counts as familiar.
-Run:  python domain_randomization.py   (writes domain_randomization_report.png, runs/ logs)
+Run:  python domain_randomization.py   (writes media/domain_randomization_report.png, runs/ logs)
 """
 from __future__ import annotations
 
@@ -33,8 +33,8 @@ if __name__ == "__main__":
     expert_tr = np.array([rulebook(c) for c in tr["clues"]])
     ref = load_imitation().eval()
     policies = {"imitation student": ref,
-                "RL beta 0": load_policy("rl_policy_beta0.pt"),
-                "RL beta 0.05": load_policy("rl_policy_beta0.05.pt")}
+                "RL beta 0": load_policy("models/rl_policy_beta0.pt"),
+                "RL beta 0.05": load_policy("models/rl_policy_beta0.05.pt")}
     with Pool(2) as pool:
         for beta in (0.0, 0.05):
             cfg = RLConfig(beta=beta, randomize_defense=True)
@@ -44,7 +44,7 @@ if __name__ == "__main__":
             write_log(cfg, curve, {"points_sampled": float(e["sampled"].mean()),
                                    "points_greedy": float(e["greedy"].mean()), "kl": e["kl"],
                                    "agree_with_expert": float(e["agree"])}, time.time() - t)
-            torch.save(policy.state_dict(), f"rl_policy_{cfg.name}.pt")
+            torch.save(policy.state_dict(), f"models/rl_policy_{cfg.name}.pt")
             policies[f"RL beta {beta:g}, randomized"] = policy
             print(f"trained beta {beta:g} on mix-and-match defenses in {time.time() - t:.0f} s")
 
@@ -87,5 +87,5 @@ if __name__ == "__main__":
     ax.grid(axis="y", alpha=0.2)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("domain_randomization_report.png", dpi=130)
-    print(f"\nsaved domain_randomization_report.png ({time.time() - t0:.0f} s)")
+    fig.savefig("media/domain_randomization_report.png", dpi=130)
+    print(f"\nsaved media/domain_randomization_report.png ({time.time() - t0:.0f} s)")
