@@ -20,9 +20,11 @@ Design decisions (made together):
     Known blind spots, on purpose: there is no slip play, players are identical
     so a switch creates no mismatch, help_depth is ignored.
   - STUDENT = 4 clues (standardized) -> 64 -> 64 -> 7 logits, a probability for
-    each play. Trained with cross-entropy and LABEL SMOOTHING 0.1, so it stays a
-    little unsure and still tries other plays: step 5's RL needs that (a policy
-    that is 99.9% sure never explores: "entropy collapse").
+    each play. Trained with cross-entropy and LABEL SMOOTHING 0.2 (about 83% on
+    the expert's play), so it stays unsure and still tries other plays: step 5's
+    RL needs that (a policy that is 99.9% sure never explores: "entropy collapse").
+    First 0.1 (91%); raised to 0.2 in step 5's design because GRPO groups where
+    every sampled play is the same teach nothing (groups of 8: 46% -> 22%).
   - Demonstrations are cheap here (the rulebook only reads the clues: no
     possession has to be played out). Evaluation is in the real sim, every
     coach scored on the same held-out starts with the same randomness.
@@ -44,7 +46,7 @@ from surrogate import Surrogate, collect
 N_PLAYS = len(PLAY_NAMES)
 PICK_AND_POP_LEFT, GIVE_AND_GO_INSIDE, ISOLATION = 2, 4, 6
 SAG_CUTOFF, LOOSE_CUSHION, TIGHT_CUSHION = 3.5, 4.5, 3.5
-SMOOTHING = 0.1
+SMOOTHING = 0.2
 DEMO_SEED, VAL_SEED, EVAL_SEED = 100000, 200000, 70000    # disjoint seed ranges
 
 
@@ -136,12 +138,21 @@ def ci(x: np.ndarray) -> float:
     return 1.96 * x.std() / np.sqrt(len(x))
 
 
-def score_table(n_starts: int) -> dict:
-    """Every play from each held-out start (same randomness for every play): R[start, play]."""
+def score_table(n_starts: int, cache: str = "eval_table.npz") -> dict:
+    """Every play from each held-out start (same randomness for every play): R[start, play].
+    Cached to a file: steps 4 and 5 score every coach on the same table."""
+    try:
+        t = dict(np.load(cache))
+        if len(t["R"]) == n_starts:
+            return t
+    except FileNotFoundError:
+        pass
     data = collect(n_starts, first_seed=EVAL_SEED)
-    return {"clues": data["clues"].reshape(-1, N_PLAYS, 4)[:, 0],
-            "scheme": data["scheme"].reshape(-1, N_PLAYS)[:, 0],
-            "R": data["ep"].reshape(-1, N_PLAYS)}
+    t = {"clues": data["clues"].reshape(-1, N_PLAYS, 4)[:, 0],
+         "scheme": data["scheme"].reshape(-1, N_PLAYS)[:, 0],
+         "R": data["ep"].reshape(-1, N_PLAYS)}
+    np.savez(cache, **t)
+    return t
 
 
 if __name__ == "__main__":
@@ -165,7 +176,7 @@ if __name__ == "__main__":
     best_per_scheme = np.array([R[S == s].mean(0).argmax() for s in range(3)])
     v_oracle = R[rows, best_per_scheme[S]]
 
-    # the main student: 5,000 demonstrations, smoothing 0.1; plus a plain-cross-entropy twin for entropy
+    # the main student: 5,000 demonstrations, smoothing 0.2; plus a plain-cross-entropy twin for entropy
     demo_clues, demo_plays = demonstrations(5000)
     t = time.time()
     student = train_clone(demo_clues, demo_plays, val_clues, val_plays)
