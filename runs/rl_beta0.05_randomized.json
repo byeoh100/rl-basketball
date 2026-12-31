@@ -9,11 +9,12 @@
   "train_seed": 400000,
   "seed_spacing": 25000,
   "eval_every": 320,
-  "randomize_defense": true
+  "randomize_defense": true,
+  "reward": "sim"
  },
- "code_version": "66706b4-dirty",
- "seconds": 163.1,
- "time": "2026-12-31 00:14:01",
+ "code_version": "7023000-dirty",
+ "seconds": 156.7,
+ "time": "2026-12-31 03:06:13",
  "curve": [
   {
    "possessions": 0.0,

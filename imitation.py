@@ -42,6 +42,7 @@ from torch import nn
 from coach_env import CoachEnv
 from plays import PLAY_NAMES
 from surrogate import Surrogate, collect
+from paths import out
 
 N_PLAYS = len(PLAY_NAMES)
 PICK_AND_POP_LEFT, GIVE_AND_GO_INSIDE, ISOLATION = 2, 4, 6
@@ -151,7 +152,7 @@ def score_table(n_starts: int, cache: str = "eval/eval_table.npz") -> dict:
     t = {"clues": data["clues"].reshape(-1, N_PLAYS, 4)[:, 0],
          "scheme": data["scheme"].reshape(-1, N_PLAYS)[:, 0],
          "R": data["ep"].reshape(-1, N_PLAYS)}
-    np.savez(cache, **t)
+    np.savez(out(cache), **t)
     return t
 
 
@@ -169,7 +170,7 @@ if __name__ == "__main__":
     single = R.mean(0).argmax()
     v_single = R[:, single]
     sur = Surrogate(np.zeros(4), np.ones(4))
-    sur.load_state_dict(torch.load("models/surrogate.pt"))
+    sur.load_state_dict(torch.load("models/surrogate.pt", weights_only=True))
     v_sur = R[rows, sur.all_plays(C).argmax(1)]
     # privileged: knows the defense's name and its best play (chosen on this same data: optimistic). Not a
     # ceiling: the clues also carry within-defense information (step 1), which the surrogate coach uses
@@ -186,7 +187,7 @@ if __name__ == "__main__":
     v_greedy = R[rows, P.argmax(1)]
     v_sampled = (P * R).sum(1)                       # exact average over the student's own randomness
     agree = (P.argmax(1) == expert).mean()
-    torch.save(student.state_dict(), "models/imitation_policy.pt")
+    torch.save(student.state_dict(), out("models/imitation_policy.pt"))
 
     print(f"\nstudent (5,000 demonstrations, trained in {train_time:.1f} s):")
     print(f"  agrees with the expert on {100 * agree:.1f}% of held-out starts")
@@ -247,5 +248,5 @@ if __name__ == "__main__":
         a.grid(alpha=0.2)
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("media/imitation_report.png", dpi=130)
+    fig.savefig(out("media/imitation_report.png"), dpi=130)
     print("\nsaved models/imitation_policy.pt and media/imitation_report.png")

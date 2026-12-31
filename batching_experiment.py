@@ -14,6 +14,7 @@ import time
 import numpy as np
 
 from rollout_bench import TinyPolicy
+from paths import out
 
 SIZES = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096]
 
@@ -91,5 +92,5 @@ if __name__ == "__main__":
         a.grid(alpha=0.2, which="both")
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("media/batching_curve.png", dpi=130)
+    fig.savefig(out("media/batching_curve.png"), dpi=130)
     print("saved media/batching_curve.png")

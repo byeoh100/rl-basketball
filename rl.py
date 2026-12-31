@@ -41,6 +41,7 @@ import torch
 from coach_env import CoachEnv
 from imitation import Policy, ci, rulebook, score_table
 from plays import PLAY_NAMES
+from paths import out
 
 N_PLAYS = len(PLAY_NAMES)
 BETAS = (0.0, 0.05, 0.5)
@@ -59,6 +60,7 @@ class RLConfig:
     seed_spacing: int = 25000         # seed k trains on starts train_seed + k x spacing onward
     eval_every: int = 320             # evaluate after about this many groups
     randomize_defense: bool = False   # train on mix-and-match defenses (domain randomization, step 6)
+    reward: str = "sim"               # "sim": play it out; "surrogate": the surrogate's predicted expected points (audit)
 
     @property
     def first_start(self) -> int:
@@ -67,7 +69,9 @@ class RLConfig:
     @property
     def name(self) -> str:
         return (f"beta{self.beta:g}" + ("" if self.seed == 0 else f"_seed{self.seed}")
-                + ("_randomized" if self.randomize_defense else ""))
+                + ("_randomized" if self.randomize_defense else "")
+                + ("_in_surrogate" if self.reward == "surrogate" else "")
+                + ("" if self.budget == 20000 else f"_{self.budget // 1000}k"))
 
 
 def code_version() -> str:
@@ -107,7 +111,7 @@ def play_out(job: tuple) -> list[float]:
 
 def load_imitation() -> Policy:
     p = Policy(np.zeros(4), np.ones(4))
-    p.load_state_dict(torch.load("models/imitation_policy.pt"))
+    p.load_state_dict(torch.load("models/imitation_policy.pt", weights_only=True))
     return p
 
 
@@ -141,7 +145,19 @@ def evaluate(policy: Policy, ref: Policy, table: dict, expert: np.ndarray) -> di
             "kl": k, "agree": (P.argmax(1) == expert).mean(), "P": P}
 
 
-def train(cfg: RLConfig, pool: Pool, table: dict, expert: np.ndarray) -> tuple[Policy, list]:
+def load_surrogate():
+    from surrogate import Surrogate
+    sur = Surrogate(np.zeros(4), np.ones(4))
+    sur.load_state_dict(torch.load("models/surrogate.pt", weights_only=True))
+    return sur.eval()
+
+
+def train(cfg: RLConfig, pool: Pool | None, table: dict, expert: np.ndarray) -> tuple[Policy, list]:
+    """GRPO-style training. With cfg.reward == "surrogate" no possession is simulated (pool may be None):
+    each sampled play scores the surrogate's prediction, and "possessions" counts predictions the same way,
+    so both kinds of run get the same number of updates for the same budget."""
+    assert cfg.reward in ("sim", "surrogate")
+    sur = load_surrogate() if cfg.reward == "surrogate" else None
     torch.manual_seed(cfg.seed)
     ref = load_imitation().eval()
     policy = copy.deepcopy(ref).train()
@@ -160,7 +176,11 @@ def train(cfg: RLConfig, pool: Pool, table: dict, expert: np.ndarray) -> tuple[P
         probs = torch.softmax(logits, -1).detach().numpy()
         groups = [rng.choice(N_PLAYS, size=cfg.group, p=p / p.sum()) for p in probs]
         distinct = [tuple(sorted(set(g.tolist()))) for g in groups]
-        scores = pool.map(play_out, [(s, d, cfg.randomize_defense) for s, d in zip(seeds, distinct)])
+        if sur is None:
+            scores = pool.map(play_out, [(s, d, cfg.randomize_defense) for s, d in zip(seeds, distinct)])
+        else:
+            predicted = sur.all_plays(clues)
+            scores = [[float(predicted[i, a]) for a in d] for i, d in enumerate(distinct)]
         used += sum(len(d) for d in distinct)
         identical.extend(len(d) == 1 for d in distinct)
         rewards = [np.array([s[d.index(a)] for a in g]) for g, d, s in zip(groups, distinct, scores)]
@@ -188,7 +208,7 @@ if __name__ == "__main__":
     e0 = evaluate(ref, ref, table, expert)
     from surrogate import Surrogate
     sur = Surrogate(np.zeros(4), np.ones(4))
-    sur.load_state_dict(torch.load("models/surrogate.pt"))
+    sur.load_state_dict(torch.load("models/surrogate.pt", weights_only=True))
     v_sur = R[rows, sur.all_plays(C).argmax(1)]
 
     results = {}
@@ -197,7 +217,7 @@ if __name__ == "__main__":
             cfg = RLConfig(beta=beta)
             t = time.time()
             policy, curve = train(cfg, pool, table, expert)
-            torch.save(policy.state_dict(), f"models/rl_policy_{cfg.name}.pt")
+            torch.save(policy.state_dict(), out(f"models/rl_policy_{cfg.name}.pt"))
             results[beta] = (evaluate(policy, ref, table, expert), curve)
             e = results[beta][0]
             write_log(cfg, curve, {"points_sampled": float(e["sampled"].mean()), "points_greedy": float(e["greedy"].mean()),
@@ -254,5 +274,5 @@ if __name__ == "__main__":
         a.grid(alpha=0.2)
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("media/rl_report.png", dpi=130)
+    fig.savefig(out("media/rl_report.png"), dpi=130)
     print("\nsaved models/rl_policy_beta*.pt and media/rl_report.png")

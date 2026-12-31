@@ -38,7 +38,9 @@ from decisions import (contained_choice, decide_shot, lane_is_open, pick_drive_s
 from defense import (N_TRAINING_SCHEMES, RANDOM_CUSHION, RANDOM_ON_BALL, RANDOM_SAG, RANDOM_SCREENS, SCHEMES,
                      defender_of, defender_target)
 from moves import counter, drive_target, is_contained, reset_done, start_drive, start_reset, track_drive
-from physics import stagger_reactions
+from physics import PLAYER_RADIUS, stagger_reactions
+
+MIN_CUSHION = 2 * PLAYER_RADIUS + 0.1   # ft between a defender's and his man's centers at setup (audit, Dec 31)
 from shot import LAYUP_RANGE, nearest_defender_gap, start_shot
 from state import (COURT_WIDTH, HALF_COURT_LENGTH, HOOP, PLAYERS_PER_TEAM, TICK_SECONDS, DefenseState, GameState,
                    Held, PlayState, PlayerState, Team, behind_backboard, distance_to_hoop, is_three_pointer, vlen)
@@ -92,9 +94,11 @@ def set_up_possession(seed: int, scheme_id: int | None = None, position_jitter: 
         defense.screen = str(RANDOM_SCREENS[rng.integers(len(RANDOM_SCREENS))])
     elif cushion_spread > 0 or sag_spread > 0 or off_ball_spread > 0:
         base = SCHEMES[scheme_id]
-        defense.on_ball_distance = float(base.on_ball_distance + rng.uniform(-cushion_spread, cushion_spread))
+        # at least MIN_CUSHION: two bodies need 2 x PLAYER_RADIUS = 2.0 ft, so a closer draw would start the
+        # defender inside his man (only the wide spreads of the noisier robustness world reach that low)
+        defense.on_ball_distance = float(max(MIN_CUSHION, base.on_ball_distance + rng.uniform(-cushion_spread, cushion_spread)))
         defense.max_sag = float(np.clip(base.max_sag + rng.uniform(-sag_spread, sag_spread), 0.0, 1.0))
-        defense.cushion = float(max(1.5, base.cushion + rng.uniform(-off_ball_spread, off_ball_spread)))
+        defense.cushion = float(max(MIN_CUSHION, base.cushion + rng.uniform(-off_ball_spread, off_ball_spread)))
     state = GameState(players=players, ball=Held(holder=0), play=PlayState(-1),
                       defense=defense, rng=rng)
     for p in players:

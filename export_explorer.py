@@ -21,19 +21,17 @@ View: open the hosted page, or serve the folder (python -m http.server -d explor
 from __future__ import annotations
 
 import json
-import os
 from multiprocessing import Pool
 
 import numpy as np
-import torch
 
-from coach_env import (CUSHION_SPREAD, OFF_BALL_SPREAD, POSITION_JITTER, SAG_SPREAD, CoachEnv)
-from defense import SCHEME_NAMES
+from coach_env import CoachEnv
 from imitation import (LOOSE_CUSHION, SAG_CUTOFF, TIGHT_CUSHION, rulebook, score_table)
+from paths import out
 from plays import PLAY_NAMES, call_play, run_play
-from robustness import load_policy, world_table
+from robustness import WORLDS, load_policy, world_table
 from sim import tick
-from state import Held, Loose, Pass, Team, ball_position
+from state import Held, Pass, ball_position
 
 STARTS = 40
 DEFENSES = [  # label, CoachEnv settings, first seed
@@ -125,10 +123,10 @@ if __name__ == "__main__":
     with Pool(2) as pool:
         recorded = pool.map(record_start, jobs, chunksize=4)
         random_table = world_table(dict(randomize_defense=True), 95000, "eval/eval_random.npz", n=600, pool=pool)
+        hyb = world_table(*WORLDS["new opponent (hybrid)"], pool=pool)     # built if missing
     by_defense = {label: recorded[i * STARTS:(i + 1) * STARTS] for i, (label, _, _) in enumerate(DEFENSES)}
 
     tr = score_table(1500)
-    hyb = dict(np.load("eval/eval_hybrid.npz"))
     tables = {DEFENSES[s][0]: (tr["clues"][tr["scheme"] == s], tr["R"][tr["scheme"] == s]) for s in range(3)}
     tables[DEFENSES[3][0]] = (hyb["clues"], hyb["R"])
     tables[DEFENSES[4][0]] = (random_table["clues"], random_table["R"])
@@ -142,9 +140,8 @@ if __name__ == "__main__":
     lines = [json.dumps(meta, separators=(",", ":"))]
     for label, starts in by_defense.items():
         lines += [json.dumps({"defense": label, **s}, separators=(",", ":")) for s in starts]
-    os.makedirs("explorer", exist_ok=True)
     text = "[\n" + ",\n".join(lines) + "\n]\n"
-    with open("explorer/coach_explorer_data.json", "w") as f:
+    with open(out("explorer/coach_explorer_data.json"), "w") as f:
         f.write(text)
     print(f"wrote explorer/coach_explorer_data.json: {len(text) / 1e6:.2f} MB, {len(recorded)} starts x 7 plays")
     for label, row in avg.items():

@@ -23,6 +23,7 @@ from imitation import ci, rulebook, score_table
 from rl import RLConfig, code_version, evaluate, load_imitation, train, write_log
 from robustness import WORLDS, load_policy, world_table
 import torch
+from paths import out
 
 if __name__ == "__main__":
     t0 = time.time()
@@ -44,7 +45,7 @@ if __name__ == "__main__":
             write_log(cfg, curve, {"points_sampled": float(e["sampled"].mean()),
                                    "points_greedy": float(e["greedy"].mean()), "kl": e["kl"],
                                    "agree_with_expert": float(e["agree"])}, time.time() - t)
-            torch.save(policy.state_dict(), f"models/rl_policy_{cfg.name}.pt")
+            torch.save(policy.state_dict(), out(f"models/rl_policy_{cfg.name}.pt"))
             policies[f"RL beta {beta:g}, randomized"] = policy
             print(f"trained beta {beta:g} on mix-and-match defenses in {time.time() - t:.0f} s")
 
@@ -87,5 +88,5 @@ if __name__ == "__main__":
     ax.grid(axis="y", alpha=0.2)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("media/domain_randomization_report.png", dpi=130)
+    fig.savefig(out("media/domain_randomization_report.png"), dpi=130)
     print(f"\nsaved media/domain_randomization_report.png ({time.time() - t0:.0f} s)")

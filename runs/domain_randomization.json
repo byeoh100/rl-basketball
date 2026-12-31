@@ -1,6 +1,6 @@
 {
- "code_version": "66706b4-dirty",
- "time": "2026-12-31 00:14:01",
+ "code_version": "7023000-dirty",
+ "time": "2026-12-31 03:06:13",
  "worlds": {
   "training world": {
    "imitation student": 0.8186798691749573,
@@ -18,18 +18,18 @@
    ]
   },
   "noisier world": {
-   "imitation student": 0.816910528899697,
-   "RL beta 0": 0.8318730675524546,
-   "RL beta 0, randomized": 0.838172886801181,
-   "RL beta 0.05": 0.8349926830047041,
-   "RL beta 0.05, randomized": 0.8324424055681345,
+   "imitation student": 0.8203772984553422,
+   "RL beta 0": 0.8374916708234328,
+   "RL beta 0, randomized": 0.8456837983404969,
+   "RL beta 0.05": 0.8413413895806069,
+   "RL beta 0.05, randomized": 0.8388129177361259,
    "RL beta 0, randomized minus RL beta 0": [
-    0.006299819248726514,
-    0.006761674667345482
+    0.008192127517064057,
+    0.006963336465595068
    ],
    "RL beta 0.05, randomized minus RL beta 0.05": [
-    -0.002550277436569454,
-    0.0033065866007674347
+    -0.002528471844481064,
+    0.003345953984077111
    ]
   },
   "new opponent (hybrid)": {

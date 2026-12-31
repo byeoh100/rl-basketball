@@ -13,6 +13,7 @@ import numpy as np
 
 from physics import physics_tick, stagger_reactions
 from state import DefenseState, GameState, Held, PlayState, PlayerState, Team
+from paths import out
 
 SECONDS = 4.0
 
@@ -80,7 +81,7 @@ def draw_gif(frames: list[np.ndarray], path: str) -> None:
         clock.set_text(f"t = {k * 0.1:.1f} s")
         return dots + labels + [trail, clock]
 
-    FuncAnimation(fig, update, frames=len(frames), interval=100).save(path, writer=PillowWriter(fps=10))
+    FuncAnimation(fig, update, frames=len(frames), interval=100).save(out(path), writer=PillowWriter(fps=10))
     plt.close(fig)
 
 

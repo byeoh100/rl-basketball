@@ -33,6 +33,7 @@ from torch import nn
 
 from coach_env import CoachEnv
 from plays import PLAY_NAMES
+from paths import out
 
 N_PLAYS = len(PLAY_NAMES)
 TWO, THREE, TURNOVER = 0, 1, 2
@@ -195,9 +196,11 @@ def evaluate(model: Surrogate, data: dict, train_idx, test_idx) -> dict:
     for k, name in enumerate(CLASS_NAMES):
         pk = probs[:, k]
         idx = np.clip(np.digitize(pk, bins) - 1, 0, 9)
-        pts = [(pk[idx == i].mean(), (kinds[idx == i] == k).mean(), (idx == i).sum()) for i in range(10) if (idx == i).sum() >= 20]
+        pts = [(pk[idx == i].mean(), (kinds[idx == i] == k).mean(), (idx == i).sum()) for i in range(10) if (idx == i).sum() > 0]
+        # the error counts EVERY bin, weighted by its size (sparse bins are where it tends to be worst, so dropping
+        # them flatters the score: audit, Dec 31); only the chart leaves out bins under 20 possessions
         ece = sum(n * abs(a - b) for a, b, n in pts) / sum(n for _, _, n in pts)
-        calib[name] = pts
+        calib[name] = [q for q in pts if q[2] >= 20]
         out[f"calibration error, {name}"] = f"{100 * ece:.1f} points"
     # 3. decisions: per held-out start, pick the play the surrogate likes best, score it in the real sim
     starts = np.unique(data["start"][test_idx])
@@ -240,7 +243,7 @@ if __name__ == "__main__":
     results, calib, _ = evaluate(model, data, tr, te)
     for k, v in results.items():
         print(f"  {k:36s} {v}")
-    torch.save(model.state_dict(), "models/surrogate.pt")
+    torch.save(model.state_dict(), out("models/surrogate.pt"))
 
     import matplotlib
     matplotlib.use("Agg")
@@ -271,5 +274,5 @@ if __name__ == "__main__":
         a.grid(alpha=0.2)
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("media/surrogate_report.png", dpi=130)
+    fig.savefig(out("media/surrogate_report.png"), dpi=130)
     print("saved models/surrogate.pt and media/surrogate_report.png")

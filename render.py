@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from paths import out
 from physics import PLAYER_RADIUS
 from state import (ARM_REACH, BACKBOARD_HALF_WIDTH, BACKBOARD_Y, CROSSOVER_TICKS, HOOP, Held, Loose, Pass, Team, held_ball_position,
                    shoulders, side_vector)
@@ -290,5 +291,5 @@ def animate(poses: list[Pose], teams, path: str, title: str, court=draw_court, t
         info.set_text(f"t = {(k + 1) * 0.1:.1f} s   {pz.label}")
         return []
 
-    FuncAnimation(fig, update, frames=len(poses), interval=1000 // fps).save(path, writer=PillowWriter(fps=fps))
+    FuncAnimation(fig, update, frames=len(poses), interval=1000 // fps).save(out(path), writer=PillowWriter(fps=fps))
     plt.close(fig)

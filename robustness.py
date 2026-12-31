@@ -1,8 +1,9 @@
 """
 Coach step 6: evaluation and robustness (Dec 30-31).
 
-  1. Is the RL result luck?  Retrain beta 0 with 5 seeds (each seed: its own
-     network init, play sampling, AND training starts) and report the spread.
+  1. Is the RL result luck?  Retrain beta 0 with 5 seeds and report the spread.
+     Every seed starts from the same imitation checkpoint (that is the point of
+     fine-tuning), so what varies is the play sampling and the training starts.
      Seed 0 must reproduce step 5's run exactly (a reproducibility check).
   2. Distribution shift: score every coach in two worlds it never trained in
        noisier world   the same three defenses, twice the variation in on-ball
@@ -29,6 +30,7 @@ from imitation import Policy, ci, rulebook, score_table
 from plays import PLAY_NAMES
 from rl import RLConfig, code_version, evaluate, load_imitation, train, write_log
 from surrogate import Surrogate
+from paths import out
 
 N_PLAYS = len(PLAY_NAMES)
 N_SEEDS = 5
@@ -49,18 +51,26 @@ def all_plays(job: tuple[int, dict]):
 
 
 def world_table(settings: dict, first_seed: int, cache: str, n: int = 1000, pool: Pool | None = None) -> dict:
+    """All 7 plays from n starts of a world, cached to a file. Builds the file if it's missing (with its own
+    2 processes if no pool is given)."""
     if os.path.exists(cache):
         return dict(np.load(cache))
-    out = pool.map(all_plays, [(first_seed + i, settings) for i in range(n)], chunksize=20)
-    t = {"clues": np.array([o[0] for o in out], dtype=np.float32), "R": np.array([o[1] for o in out]),
-         "scheme": np.array([o[2] for o in out])}
-    np.savez(cache, **t)
+    jobs = [(first_seed + i, settings) for i in range(n)]
+    if pool is None:
+        with Pool(2) as own:
+            rows = own.map(all_plays, jobs, chunksize=20)
+    else:
+        rows = pool.map(all_plays, jobs, chunksize=20)
+    os.makedirs(os.path.dirname(cache) or ".", exist_ok=True)
+    t = {"clues": np.array([o[0] for o in rows], dtype=np.float32), "R": np.array([o[1] for o in rows]),
+         "scheme": np.array([o[2] for o in rows])}
+    np.savez(out(cache), **t)
     return t
 
 
 def load_policy(path: str) -> Policy:
     p = Policy(np.zeros(4), np.ones(4))
-    p.load_state_dict(torch.load(path))
+    p.load_state_dict(torch.load(path, weights_only=True))
     return p.eval()
 
 
@@ -87,7 +97,7 @@ if __name__ == "__main__":
             write_log(cfg, curve, {"points_sampled": float(e["sampled"].mean()),
                                    "points_greedy": float(e["greedy"].mean()), "kl": e["kl"],
                                    "agree_with_expert": float(e["agree"])}, time.time() - t)
-            torch.save(policy.state_dict(), f"models/rl_policy_{cfg.name}.pt")
+            torch.save(policy.state_dict(), out(f"models/rl_policy_{cfg.name}.pt"))
             seed_policies.append(policy)
             print(f"  beta 0, seed {seed}: {e['sampled'].mean():.3f} held-out points, KL {e['kl']:.2f} "
                   f"({time.time() - t:.0f} s)")
@@ -96,7 +106,7 @@ if __name__ == "__main__":
 
     # 2. every coach in every world
     sur = Surrogate(np.zeros(4), np.ones(4))
-    sur.load_state_dict(torch.load("models/surrogate.pt"))
+    sur.load_state_dict(torch.load("models/surrogate.pt", weights_only=True))
     beta05 = load_policy("models/rl_policy_beta0.05.pt")
     single = tables["training world"]["R"].mean(0).argmax()      # the best fixed play where we trained
     coaches = ["rulebook expert", "always " + PLAY_NAMES[single], "imitation student", "RL beta 0.05",
@@ -161,5 +171,5 @@ if __name__ == "__main__":
     ax.grid(axis="y", alpha=0.2)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("media/robustness_report.png", dpi=130)
+    fig.savefig(out("media/robustness_report.png"), dpi=130)
     print(f"\nsaved media/robustness_report.png and runs/ logs ({time.time() - t0:.0f} s in all)")

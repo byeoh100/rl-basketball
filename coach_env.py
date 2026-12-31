@@ -42,7 +42,7 @@ from defense import SCHEME_NAMES
 from plays import PLAY_NAMES, PLAYS, call_play, set_up_possession
 from sim import tick
 from plays import run_play
-from state import HOOP, GameState, Held, PlayerState, Team, ball_position, distance_to_hoop, guarded_man, vlen
+from state import HOOP, GameState, Held, Team, ball_position, distance_to_hoop, guarded_man, vlen
 
 CLUE_NAMES = ("on_ball_cushion", "off_ball_gap", "off_ball_sag", "help_depth")
 POSITION_JITTER = 1.5   # ft
@@ -119,6 +119,7 @@ class CoachEnv(gym.Env):
 
     def _info(self) -> dict:
         d = self.state.defense
-        return {"scheme_id": d.scheme_id, "scheme": SCHEME_NAMES[d.scheme_id],
+        mixed = self.randomize_defense                 # every setting drawn on its own: no named scheme applies
+        return {"scheme_id": -1 if mixed else d.scheme_id, "scheme": "mix-and-match" if mixed else SCHEME_NAMES[d.scheme_id],
                 "on_ball_distance": d.on_ball_distance, "cushion": d.cushion, "max_sag": d.max_sag,
                 "helps": d.helps, "screen": d.screen}

@@ -20,6 +20,7 @@ from shot import start_shot
 from physics import stagger_reactions
 from sim import tick
 from state import DefenseState, GameState, Held, PlayState, PlayerState, Team, ball_position
+from paths import out
 
 
 
@@ -108,7 +109,7 @@ def draw_gif(frames, path: str, title: str) -> None:
         info.set_text(f"t = {(k + 1) * 0.1:.1f} s   ball: {mode}")
         return dots + labels + reach + [ball, info]
 
-    FuncAnimation(fig, update, frames=len(frames), interval=100).save(path, writer=PillowWriter(fps=10))
+    FuncAnimation(fig, update, frames=len(frames), interval=100).save(out(path), writer=PillowWriter(fps=10))
     plt.close(fig)
 
 
