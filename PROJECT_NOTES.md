@@ -190,6 +190,14 @@ Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells 
 - `batching_experiment.py` + `batching_curve.png`: the policy network levels off near batch 128 at ~1.7M decisions/s (23x batch 1); batched 2-D lengths level off near 512 at ~139M/s (130x np.linalg.norm one at a time), dropping slightly at 4,096 (cache). Time per call is flat (fixed cost) to ~16, then grows with the batch.
 - Bottleneck: the policy decides ~25,000x faster than the sim runs possessions, so batching decisions is irrelevant here; for Helm's LLM agents it's the reverse.
 
+**Coach step 3 (surrogate model): built Dec 30.** `surrogate.py`, `test_surrogate.py`, `surrogate.pt`, `surrogate_report.png`.
+- Decisions: predict the outcome structure (P two-point attempt / three / turnover + make chance of each shot type; expected points derived), not just expected points; make chances learned from the make chance at release (not the made/missed coin flip, which would give up the noise reduction); PyTorch, with one gradient checked by hand (make-chance head: d loss/d w = (p - y) h; by hand -0.118204 = autograd -0.118204).
+- Results each possession now records `shot_value` and `make_chance`.
+- Data: 2,000 starts x 7 plays (common random numbers), 14,000 possessions in 112 s; split by START (60/20/20) so no start's clues appear in two splits. Early stopping at epoch 73.
+- Held-out results: expected-points RMSE 0.296 vs 0.328 for always guessing the average (most of what's left is each possession's own randomness); calibration error 1.6-2.1 points per outcome type; a coach that picks the surrogate's best play scores 0.949, +0.059 ± 0.034 over always calling the best single play (same gain as the nearest-neighbour coach); play x scheme averages sit on the diagonal.
+- Speed: 70 us for one question (PyTorch's per-call overhead), 0.53 us each in a batch of 2,800, vs ~8-13 ms per simulated possession: ~15,000x faster batched.
+- PyTorch's CPU download server is blocked in the sandbox; installed from PyPI instead (larger, includes unused GPU libraries).
+
 **Next: the play-calling coach** (the pivot to interview topics). Each episode is one possession; the coach sees clues about the defense, picks one of the 7 plays, and gets the possession's expected points as reward.
 1. Environment wrapper (`reset`/`step`), observation of clues rather than the scheme's name: RL environments.
 2. Fast rollouts across both cores, batched decisions, throughput measured: inference.

@@ -166,8 +166,9 @@ def throw_pass(state: GameState, receiver: int) -> None:
 
 def end(state: GameState, outcome: Outcome, points: int = 0,
         expected_points: float = 0.0, shot_distance: float | None = None,
-        shot_tag: str | None = None) -> None:
-    state.result = PossessionResult(outcome, points, expected_points, shot_distance, state.tick, shot_tag)
+        shot_tag: str | None = None, shot_value: int = 0, make_chance: float = 0.0) -> None:
+    state.result = PossessionResult(outcome, points, expected_points, shot_distance, state.tick, shot_tag,
+                                    shot_value, make_chance)
     state.events.append(f"t={state.tick/10:.1f} END: {outcome.value} ({points} pts, {expected_points:.2f} expected)")
 
 

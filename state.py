@@ -215,6 +215,11 @@ class PossessionResult:
     # "forced" = the shot clock was about to run out. For credit assignment:
     # did the play work, or did an open shot rescue it?
     shot_tag: str | None = None
+    # Step 3 (surrogate): what kind of shot it was (2 or 3; 0 = no shot) and its
+    # make chance at the release. Recorded directly so nothing has to be guessed
+    # from the distance (a 22-ft shot is a three only in the corners).
+    shot_value: int = 0
+    make_chance: float = 0.0
 
 
 @dataclass

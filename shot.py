@@ -158,7 +158,7 @@ def release(state: GameState) -> None:
     state.shot = None
     end(state, Outcome.SHOT_MADE if made else Outcome.SHOT_MISSED,
         points=value if made else 0, expected_points=p * value, shot_distance=distance,
-        shot_tag=tag)
+        shot_tag=tag, shot_value=value, make_chance=p)
 
 
 def shot_value_now(state: GameState, shooter) -> float:

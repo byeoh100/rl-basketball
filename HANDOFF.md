@@ -39,6 +39,9 @@ VALUE CHECK (coach_value_check.py, 1,200 starts x 7 plays, common random numbers
 ## Coach step 2 DONE (Dec 29)
 Profile: np.linalg.norm on 2-vectors = 41% of time -> state.vlen (math.hypot) in sim code: 26.4 -> 38.1 poss/s. Determinism: last-bit differences flipped 3% of possessions, stats unchanged (+0.000+-0.002) -> new baseline accepted (calibration still 32%). rollout_bench.py: serial 36/s, SyncVectorEnv 36/s, AsyncVectorEnv 2 procs 65/s (1.8x), 4 procs 66/s; SAME_STEP autoreset (one-step episodes). batching_experiment.py/batching_curve.png: policy net plateaus ~batch 128 at 1.7M decisions/s (23x); batched hypot ~512 at 139M/s (130x norm loop). Policy ~25,000x faster than sim -> sim is the bottleneck (reverse at Helm). 81 tests.
 
+## Coach step 3 DONE (Dec 30)
+surrogate.py (PyTorch): clues(standardized)+one-hot play -> 64-64 MLP -> softmax(two/three/turnover) + sigmoid make chance (2/3); EP derived. Make chance trained on make_chance at release (soft BCE), type on outcome (CE). PossessionResult now has shot_value, make_chance. 2,000 starts x 7 plays, split by start 60/20/20, early stop. Test: RMSE 0.296 (mean baseline 0.328), calibration error ~2 pts, surrogate coach +0.059+-0.034 over best single play, 0.53 us/prediction batched vs ~8 ms/possession. Gradient check by hand = autograd. 85 tests. torch from PyPI (CPU index blocked).
+
 ## Next: play-calling coach (interview-topic project)
 Episode = 1 possession; obs = clues about the defense (not the scheme id); action = 1 of 7 plays; reward = expected points. Steps:
 1. Env wrapper reset/step [RL envs]. MUST add start-position / defense-parameter variation: only 3 unique starts now -> a learner memorizes a 3-row table.
