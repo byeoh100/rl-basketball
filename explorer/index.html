@@ -54,13 +54,21 @@ svg.court{display:block;width:100%;height:auto}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .settings{font-size:14px;color:var(--soft);margin:8px 0 0}
 .legend-inline{font-size:13px;color:var(--soft)}
+.calls-go{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.go{min-height:44px;padding:8px 16px;border:0;border-radius:999px;background:var(--o);color:#fff;font-weight:600;font-size:15px}
+.go.alt{background:var(--ink);color:var(--bg)}
+.clock{font-variant-numeric:tabular-nums;color:var(--soft);font-size:14px}
 </style>
 <main class="band"><div class="wrap app">
   <section aria-label="Court">
     <div class="picker" id="picker" role="group" aria-label="Defense"></div>
     <div class="courtbox"><svg class="court" id="court" viewBox="-1 -1 52 49" role="img" aria-label="Half court with offense in orange and defense in navy"></svg></div>
+    <div class="calls-go">
+      <button class="go" id="playRL">Play the RL coach's call</button>
+      <button class="go alt" id="playRule">Play the rulebook's call</button>
+    </div>
     <div class="status">
-      <div><span id="nowPlay">Setup</span><br><strong id="result">Pick a play to replay it</strong></div>
+      <div><span id="nowPlay">Setup</span> <span id="clock" class="clock"></span><br><strong id="result">Pick a play to replay it</strong></div>
       <div class="row">
         <button class="ghost" id="prev" aria-label="Previous recorded possession">Previous</button>
         <span id="counter" class="legend-inline"></span>
@@ -69,7 +77,7 @@ svg.court{display:block;width:100%;height:auto}
       </div>
     </div>
     <p class="settings" id="settings"></p>
-    <p class="legend-inline">Orange: offense (the handler starts with the ball). Navy: defense. Replays are recorded runs of the full simulator.</p>
+    <p class="legend-inline">Orange: offense; the ring marks who has the ball and the tick shows which way each player is moving. Navy: defense. Solid lines are passes. Replays are recorded runs of the full simulator.</p>
   </section>
 
 <style>
@@ -86,7 +94,10 @@ table.calls{width:100%;border-collapse:collapse;font-size:14px}
 .calls td{padding:5px 4px;border-top:1px solid var(--line);vertical-align:middle}
 .calls tr.play{cursor:pointer}
 .calls tr.play:hover td,.calls tr.play.on td{background:var(--panel)}
-.calls .nm{font-weight:500;white-space:nowrap}
+.calls .nm{white-space:nowrap}
+.pl{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:2px 10px 2px 8px;border:1.5px solid var(--line);border-radius:999px;background:var(--bg);font-weight:500;font-size:14px}
+.pl svg{width:10px;height:10px;fill:var(--o);flex:none}
+tr.on .pl{border-color:var(--o)}
 .bar{height:16px;background:var(--line);border-radius:3px;position:relative;overflow:hidden;min-width:44px}
 .bar i{position:absolute;inset:0 auto 0 0;background:var(--c);border-radius:3px}
 .bar span{position:absolute;right:4px;top:-1px;font-size:11.5px;font-variant-numeric:tabular-nums}
@@ -108,7 +119,7 @@ table.calls{width:100%;border-collapse:collapse;font-size:14px}
       <tbody id="callsBody"></tbody>
     </table>
     </div>
-    <div class="keyrow"><span><b class="tag">rule</b> the rulebook's call</span><span><b class="best">Orange</b>: best play from this start</span><span>Click a play to replay it</span></div>
+    <div class="keyrow"><span><b class="tag">rule</b> the rulebook's call</span><span><b class="best">Orange</b>: best play from this start</span><span>Press a play to watch it on the court</span></div>
   </section>
 </div></main>
 
@@ -174,23 +185,46 @@ function drawCourt() {
 }
 drawCourt();
 const trails = el('g', {});
-const dots = [];
+const ring = el('circle', {r: 1.75, fill: 'none', stroke: 'var(--o)', 'stroke-width': 0.3, opacity: 0});
+const dots = [], ticks = [], facing = Array.from({length: 10}, (_, k) => k < 5 ? [0, -1] : [0, 1]);
 for (let k = 0; k < 10; k++) {
   const g = el('g', {});
   const off = k < 5;
-  el('circle', {r: 1.15, fill: off ? 'var(--o)' : 'none', stroke: off ? 'none' : 'var(--d)', 'stroke-width': 0.35}, g);
+  ticks.push(el('line', {x1: 0, y1: 0, x2: 0, y2: 0, stroke: off ? 'var(--o)' : 'var(--d)', 'stroke-width': 0.4, 'stroke-linecap': 'round'}, g));
+  el('circle', {r: 1.15, fill: off ? 'var(--o)' : 'var(--bg)', stroke: off ? 'none' : 'var(--d)', 'stroke-width': 0.35}, g);
   const t = el('text', {'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 1.2, 'font-weight': 700,
     fill: off ? '#fff' : 'var(--d)', 'font-family': 'Outfit, sans-serif'}, g);
   t.textContent = off ? k + 1 : '';
   dots.push(g);
 }
-const ball = el('circle', {r: 0.62, fill: '#c2410c', stroke: '#fff', 'stroke-width': 0.18});
-const flash = el('text', {x: 25, y: 11, 'text-anchor': 'middle', 'font-size': 2.4, 'font-weight': 700, fill: 'var(--o)', 'font-family': 'Outfit, sans-serif', opacity: 0});
+const ball = el('circle', {r: 0.85, fill: '#c2410c', stroke: '#fff', 'stroke-width': 0.22});
+const flash = el('text', {x: 25, y: 12, 'text-anchor': 'middle', 'font-size': 2.6, 'font-weight': 700, fill: 'var(--o)', 'font-family': 'Outfit, sans-serif', opacity: 0});
+const rim = court.querySelector('circle[stroke="#e0542a"]');
 
-function place(f) {
-  for (let k = 0; k < 10; k++) dots[k].setAttribute('transform', `translate(${f[2 * k]} ${f[2 * k + 1]})`);
+// who has the ball: the offensive player nearest a held ball
+function holderOf(f) {
+  if (f[22] !== 'h') return -1;
+  let best = -1, bd = 9;
+  for (let k = 0; k < 5; k++) { const d = (f[2 * k] - f[20]) ** 2 + (f[2 * k + 1] - f[21]) ** 2; if (d < bd) { bd = d; best = k; } }
+  return best;
+}
+// facing: the direction each player last moved; standing still, offense faces the hoop and defense the ball
+function place(f, prev) {
+  for (let k = 0; k < 10; k++) {
+    const x = f[2 * k], y = f[2 * k + 1];
+    dots[k].setAttribute('transform', `translate(${x} ${y})`);
+    let dx = prev ? x - prev[2 * k] : 0, dy = prev ? y - prev[2 * k + 1] : 0;
+    if (dx * dx + dy * dy > 1e-4) facing[k] = [dx, dy];
+    else if (!prev) facing[k] = k < 5 ? [25 - x, 5.25 - y] : [f[20] - x, f[21] - y];
+    const n = Math.hypot(...facing[k]) || 1;
+    ticks[k].setAttribute('x2', (facing[k][0] / n * 1.85).toFixed(2));
+    ticks[k].setAttribute('y2', (facing[k][1] / n * 1.85).toFixed(2));
+  }
   ball.setAttribute('cx', f[20]); ball.setAttribute('cy', f[21]);
-  ball.setAttribute('r', f[22] === 'h' ? 0.55 : 0.68);
+  ball.setAttribute('r', f[22] === 'h' ? 0.8 : 0.95);
+  const h = holderOf(f);
+  ring.setAttribute('opacity', h < 0 ? 0 : 1);
+  if (h >= 0) { ring.setAttribute('cx', f[2 * h]); ring.setAttribute('cy', f[2 * h + 1]); }
 }
 function lerpFrame(a, b, t) { const o = []; for (let k = 0; k < 22; k++) o.push(a[k] + (b[k] - a[k]) * t); o.push(t < 0.5 ? a[22] : b[22]); return o; }
 
@@ -232,8 +266,8 @@ function syncClues() {
 function renderCalls() {
   const P = meta.coaches.map(c => forward(c, st.clues));
   const s = cur(), eps = s.plays.map(p => p.ep), best = eps.indexOf(Math.max(...eps)), rule = rulebook(st.clues);
-  $('callsBody').innerHTML = meta.plays.map((name, a) => `<tr class="play${st.play === a ? ' on' : ''}" data-a="${a}" tabindex="0">
-    <td class="nm">${esc(name)}${a === rule ? '<b class="tag">rule</b>' : ''}</td>
+  $('callsBody').innerHTML = meta.plays.map((name, a) => `<tr class="play${st.play === a ? ' on' : ''}" data-a="${a}">
+    <td class="nm"><button class="pl" data-a="${a}" aria-label="Replay ${esc(name)}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 0 L10 5 L1 10Z"/></svg>${esc(name)}</button>${a === rule ? '<b class="tag">rule</b>' : ''}</td>
     ${P.map((p, k) => `<td><div class="bar" style="--c:${COLS[k]}"><i style="width:${(100 * p[a]).toFixed(1)}%"></i><span>${p[a] >= 0.005 ? Math.round(100 * p[a]) + '%' : ''}</span></div></td>`).join('')}
     <td class="pts${a === best ? ' best' : ''}">${eps[a].toFixed(3)}</td></tr>`).join('');
 }
@@ -248,7 +282,9 @@ function showStart(keepClues) {
   const s = cur();
   if (!keepClues) st.clues = s.clues.slice();
   st.play = null;
-  place(s.plays[0].frames[0]);
+  place(s.plays[0].frames[0], null);
+  $('clock').textContent = clockText(0);
+  rim.setAttribute('stroke', '#e0542a'); rim.setAttribute('stroke-width', 0.3);
   trails.innerHTML = '';
   flash.setAttribute('opacity', 0);
   $('nowPlay').textContent = 'Setup, before the play is called';
@@ -256,41 +292,90 @@ function showStart(keepClues) {
   renderPicker(); renderSettings(); syncClues(); save();
 }
 function stop() { if (anim) cancelAnimationFrame(anim); anim = null; }
+function showCourt() {
+  const box = court.closest('.courtbox'), r = box.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > innerHeight) {
+    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.scrollIntoView({block: r.height > innerHeight ? 'start' : 'center', behavior: smooth ? 'smooth' : 'auto'});
+  }
+}
+const clockText = ticks_ => `Shot clock ${Math.max(0, 24 - ticks_ * meta.tick_seconds).toFixed(1)}`;
 function replay(a) {
   stop();
   st.play = a; renderCalls();
-  const p = cur().plays[a], F = p.frames, step = meta.frame_every_ticks * meta.tick_seconds * 1000;
+  showCourt();
+  const p = cur().plays[a], F = p.frames, E = meta.frame_every_ticks;
+  const step = E * meta.tick_seconds * 1000;
+  // the last recorded step may be a single tick (a possession that ends on an odd tick)
+  const lastStep = ((p.ticks % E) || E) * meta.tick_seconds * 1000;
+  const T = F.map((_, i) => i < F.length - 1 ? i * step : (F.length - 2) * step + lastStep);
   $('nowPlay').textContent = meta.plays[a];
   $('result').textContent = 'Playing…';
   trails.innerHTML = '';
   flash.setAttribute('opacity', 0);
-  const trail = el('polyline', {fill: 'none', stroke: '#c2410c', 'stroke-width': 0.18, 'stroke-dasharray': '0.5 0.4', opacity: 0.7}, trails);
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const shot = p.shot_value > 0, flyMs = 600;
-  let t0 = null; const pts = [];
+  rim.setAttribute('stroke', '#e0542a'); rim.setAttribute('stroke-width', 0.3);
+  const shot = p.shot_value > 0, made = p.outcome === 'shot made', flyMs = 750, afterMs = 600;
+  const shooter = shot ? holderOf(F[F.length - 1]) : -1;
+  const total = T[T.length - 1];
+  // passes: solid segments while the ball is in the air between players; the dribble path stays faint
+  const path = el('polyline', {fill: 'none', stroke: '#c2410c', 'stroke-width': 0.16, 'stroke-dasharray': '0.4 0.4', opacity: 0.55}, trails);
+  let passLine = null, pts = [], prev = null, t0 = null;
   const finish = () => {
-    const out = shot ? `${p.outcome === 'shot made' ? 'Made' : 'Missed'} ${p.shot_value}: ${Math.round(100 * p.make_chance)}% make chance` : `Turnover: ${p.outcome}`;
+    const out = shot ? `${made ? 'Made' : 'Missed'} ${p.shot_value}${shooter >= 0 ? ` by ${shooter + 1}` : ''}: ${Math.round(100 * p.make_chance)}% make chance`
+                     : `Turnover: ${p.outcome}`;
     $('result').textContent = `${out} · ${p.ep.toFixed(2)} expected points`;
-    flash.textContent = shot ? (p.outcome === 'shot made' ? '+' + p.shot_value : 'miss') : 'turnover';
+    flash.textContent = shot ? (made ? '+' + p.shot_value : 'miss') : p.outcome;
     flash.setAttribute('opacity', 1);
+    anim = null;
   };
-  if (reduce) { place(F[F.length - 1]); finish(); return; }
-  const total = (F.length - 1) * step;
+  const frameAt = ms => {
+    let i = 0; while (i < T.length - 2 && T[i + 1] <= ms) i++;
+    return lerpFrame(F[i], F[i + 1], Math.min(1, (ms - T[i]) / (T[i + 1] - T[i])));
+  };
   const tickFn = now => {
     if (t0 === null) t0 = now;
-    const el_ = (now - t0) * st.speed;
-    if (el_ < total) {
-      const x = el_ / step, i = Math.floor(x), f = lerpFrame(F[i], F[i + 1], x - i);
-      place(f); pts.push(f[20].toFixed(2) + ',' + f[21].toFixed(2)); trail.setAttribute('points', pts.join(' '));
+    const ms = (now - t0) * st.speed;
+    if (ms < total) {
+      const f = frameAt(ms);
+      place(f, prev); prev = f;
+      $('clock').textContent = clockText(ms / (meta.tick_seconds * 1000));
+      pts.push(f[20].toFixed(2) + ',' + f[21].toFixed(2)); path.setAttribute('points', pts.join(' '));
+      if (f[22] === 'p') {
+        if (!passLine) passLine = el('polyline', {fill: 'none', stroke: '#c2410c', 'stroke-width': 0.32, opacity: 0.9}, trails);
+        passLine.setAttribute('points', (passLine.getAttribute('points') || '') + ' ' + f[20].toFixed(2) + ',' + f[21].toFixed(2));
+      } else passLine = null;
       anim = requestAnimationFrame(tickFn);
-    } else if (shot && el_ < total + flyMs) {
-      const last = F[F.length - 1], t = (el_ - total) / flyMs;
-      place(last);
+      return;
+    }
+    const last = F[F.length - 1];
+    if (!shot) { place(last, prev); ring.setAttribute('opacity', 0); $('clock').textContent = clockText(p.ticks); finish(); return; }
+    place(last, prev);
+    $('clock').textContent = clockText(p.ticks);
+    if (shooter >= 0) { ring.setAttribute('opacity', 1); ring.setAttribute('cx', last[2 * shooter]); ring.setAttribute('cy', last[2 * shooter + 1]); }
+    const u = ms - total;
+    if (u < flyMs) {                                   // the shot: an arc to the rim, the ball growing as it rises
+      const t = u / flyMs;
       ball.setAttribute('cx', last[20] + (25 - last[20]) * t);
-      ball.setAttribute('cy', last[21] + (5.25 - last[21]) * t - Math.sin(Math.PI * t) * 2.5);
-      ball.setAttribute('r', 0.68 + Math.sin(Math.PI * t) * 0.35);
+      ball.setAttribute('cy', last[21] + (5.25 - last[21]) * t - Math.sin(Math.PI * t) * 3);
+      ball.setAttribute('r', 0.95 + Math.sin(Math.PI * t) * 0.45);
       anim = requestAnimationFrame(tickFn);
-    } else { place(F[F.length - 1]); if (shot) { ball.setAttribute('cx', 25); ball.setAttribute('cy', p.outcome === 'shot made' ? 5.25 : 7.2); } finish(); anim = null; }
+    } else if (u < flyMs + afterMs) {                  // made: through the net; missed: off the rim
+      const t = (u - flyMs) / afterMs;
+      if (made) {
+        ball.setAttribute('cx', 25); ball.setAttribute('cy', 5.25 - 1.6 * t); ball.setAttribute('r', 0.95 - 0.35 * t);
+        rim.setAttribute('stroke', '#1D9E75'); rim.setAttribute('stroke-width', 0.5);
+      } else {
+        const side = last[20] < 25 ? 1 : -1;
+        ball.setAttribute('cx', 25 + side * 4 * t); ball.setAttribute('cy', 5.25 + 4 * t - Math.sin(Math.PI * t) * 2);
+        ball.setAttribute('r', 0.95);
+      }
+      anim = requestAnimationFrame(tickFn);
+    } else {                                           // rest where the ball ended up
+      const side = last[20] < 25 ? 1 : -1;
+      ball.setAttribute('cx', made ? 25 : 25 + side * 4); ball.setAttribute('cy', made ? 3.65 : 9.25);
+      ball.setAttribute('r', made ? 0.6 : 0.95);
+      finish();
+    }
   };
   anim = requestAnimationFrame(tickFn);
 }
@@ -319,7 +404,9 @@ $('speed').addEventListener('click', () => { st.speed = st.speed === 1 ? 0.5 : s
 $('clues').addEventListener('input', e => { const k = +e.target.id.slice(1); st.clues[k] = +e.target.value; syncClues(); save(); });
 $('edited').addEventListener('click', e => { if (e.target.id === 'resetClues') { st.clues = cur().clues.slice(); syncClues(); save(); } });
 $('callsBody').addEventListener('click', e => { const r = e.target.closest('tr'); if (r) replay(+r.dataset.a); });
-$('callsBody').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset.a) { e.preventDefault(); replay(+e.target.dataset.a); } });
+const argmax = v => v.indexOf(Math.max(...v));
+$('playRL').addEventListener('click', () => replay(argmax(forward(meta.coaches[1], st.clues))));
+$('playRule').addEventListener('click', () => replay(rulebook(st.clues)));
 
 // ---- load the recorded data, with progress ----
 async function load() {
