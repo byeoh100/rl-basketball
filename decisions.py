@@ -19,7 +19,7 @@ import numpy as np
 from ball import pass_aim, point_segment_distance
 from shot import CONTEST_RANGE, LAYUP_RANGE, contest_gap, nearest_defender_gap
 from state import (ARM_REACH, GameState, Held, PlayerState, Team, behind_backboard, distance_to_hoop,
-                   held_ball_position, is_three_pointer, shoulders)
+                   held_ball_position, is_three_pointer, shoulders, vlen)
 
 RECEIVER_SPACE = 3.0         # ft: receiver not within a defender's reach (no contested catch)
 FORCED_SHOT_SECONDS = 1.5    # shoot no matter what with this little shot clock left
@@ -57,7 +57,7 @@ def lane_is_open(state: GameState, passer: PlayerState, receiver: PlayerState) -
     release = held_ball_position(state, passer)
     aim = pass_aim(passer, receiver, origin=release)
     path = aim - release
-    length = float(np.linalg.norm(path))
+    length = float(vlen(path))
     direction = path / length if length > 1e-9 else np.array([0.0, 1.0])
     for d in state.players:
         if d.team is not Team.DEFENSE:

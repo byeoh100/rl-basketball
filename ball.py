@@ -38,7 +38,7 @@ from physics import PLAYER_RADIUS, REACH, REACTION_TICKS
 from state import (
     ARM_REACH, COURT_WIDTH, CROSSOVER_TICKS, HALF_COURT_LENGTH, TICK_SECONDS, GameState, Held,
     Loose, Outcome, Pass, PossessionResult, Team, ball_position, distance_to_hoop,
-    held_ball_position, is_three_pointer, shoulders, side_vector,
+    held_ball_position, is_three_pointer, shoulders, vlen, side_vector,
 )
 
 PASS_SPEED = 40.0               # ft/s
@@ -77,10 +77,10 @@ def point_segment_distance(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> tuple
     d = b - a
     length_sq = float(np.dot(d, d))
     if length_sq < 1e-12:
-        return float(np.linalg.norm(p - a)), 0.0
+        return float(vlen(p - a)), 0.0
     t = float(np.clip(np.dot(p - a, d) / length_sq, 0.0, 1.0))
     closest = a + t * d
-    return float(np.linalg.norm(p - closest)), t
+    return float(vlen(p - closest)), t
 
 
 def time_inside_circle(center: np.ndarray, radius: float, a: np.ndarray, b: np.ndarray) -> tuple[float, float] | None:
@@ -106,9 +106,9 @@ def ray_distance(p: np.ndarray, start: np.ndarray, direction: np.ndarray) -> flo
     """Closest the ball will get to p if it keeps flying straight from start (forward only)."""
     length_sq = float(np.dot(direction, direction))
     if length_sq < 1e-12:
-        return float(np.linalg.norm(p - start))
+        return float(vlen(p - start))
     t = max(0.0, float(np.dot(p - start, direction) / length_sq))
-    return float(np.linalg.norm(p - (start + t * direction)))
+    return float(vlen(p - (start + t * direction)))
 
 
 def out_of_bounds(pos: np.ndarray) -> bool:
@@ -129,7 +129,7 @@ def lead_point(passer_pos: np.ndarray, receiver_pos: np.ndarray, receiver_vel: n
     """
     aim = receiver_pos.copy()
     for _ in range(iterations):
-        flight_time = np.linalg.norm(aim - passer_pos) / speed
+        flight_time = vlen(aim - passer_pos) / speed
         aim = receiver_pos + receiver_vel * flight_time
     return aim
 
@@ -143,7 +143,7 @@ def pass_aim(passer, receiver, origin: np.ndarray | None = None) -> np.ndarray:
     origin = passer.pos if origin is None else origin
     aim = lead_point(origin, receiver.pos, receiver.vel)
     if receiver.target is not None and \
-            np.linalg.norm(aim - receiver.pos) > np.linalg.norm(receiver.target - receiver.pos):
+            vlen(aim - receiver.pos) > vlen(receiver.target - receiver.pos):
         aim = receiver.target.copy()
     return np.clip(aim, [1.0, 1.0], [COURT_WIDTH - 1.0, HALF_COURT_LENGTH - 1.0])
 
@@ -156,7 +156,7 @@ def throw_pass(state: GameState, receiver: int) -> None:
     release = held_ball_position(state, passer)        # the ball leaves from his hand...
     aim = pass_aim(passer, target, origin=release)
     direction = aim - release                          # ...and is aimed from there too (it used to be aimed
-    norm = float(np.linalg.norm(direction))            # from his body center and miss by up to 1.26 ft)
+    norm = float(vlen(direction))            # from his body center and miss by up to 1.26 ft)
     direction = direction / norm if norm > 1e-9 else np.array([0.0, 1.0])
     state.ball = Pass(passer=passer.player_id, target=receiver,
                       pos=release.copy(), vel=direction * PASS_SPEED,
@@ -191,7 +191,7 @@ def ball_tick(state: GameState) -> None:
 
 def hand_to_ball(defender, ball: np.ndarray) -> float:
     """How far the defender's nearest HAND would have to reach to touch the ball."""
-    return min(float(np.linalg.norm(s - ball)) for s in shoulders(defender))
+    return min(float(vlen(s - ball)) for s in shoulders(defender))
 
 
 def check_steals(state: GameState) -> None:
@@ -242,7 +242,7 @@ def update_dribble(state: GameState) -> None:
     defenders = [p for p in state.players if p.team is Team.DEFENSE]
     if not defenders:
         return
-    d = min(defenders, key=lambda p: np.linalg.norm(p.pos - h.pos))
+    d = min(defenders, key=lambda p: vlen(p.pos - h.pos))
     lateral = float(np.dot(d.pos - h.pos, side_vector(h)))     # + = defender on his right
     ball_side = 1.0 if h.ball_hand == "right" else -1.0
     if lateral * ball_side > CROSSOVER_TRIGGER:                 # defender is on the ball side
@@ -279,7 +279,7 @@ def update_pass(state: GameState) -> None:
     ball = state.ball
     start = ball.pos.copy()
     end_pos = start + ball.vel * TICK_SECONDS
-    speed = float(np.linalg.norm(ball.vel))
+    speed = float(vlen(ball.vel))
     step_seconds = TICK_SECONDS
 
     reached = []
@@ -366,7 +366,7 @@ def deflect(state: GameState, defender: int, at: np.ndarray) -> None:
 def update_loose(state: GameState) -> None:
     """Roll and slow down. The first player whose reach the ball passes through gets it."""
     ball = state.ball
-    speed = np.linalg.norm(ball.vel)
+    speed = vlen(ball.vel)
     if speed > 0:
         new_speed = max(0.0, speed - LOOSE_BALL_FRICTION * TICK_SECONDS)
         ball.vel = ball.vel / speed * new_speed
@@ -419,6 +419,6 @@ def set_loose_ball_chasers(state: GameState) -> None:
     ball = state.ball.pos
     for team in (Team.OFFENSE, Team.DEFENSE):
         members = [p for p in state.players if p.team is team]
-        chaser = min(members, key=lambda p: np.linalg.norm(p.pos - ball))
+        chaser = min(members, key=lambda p: vlen(p.pos - ball))
         for p in members:
             p.target = ball.copy() if p is chaser else p.pos.copy()

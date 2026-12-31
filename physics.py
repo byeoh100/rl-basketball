@@ -29,7 +29,7 @@ from __future__ import annotations
 import numpy as np
 
 from state import (COURT_WIDTH, HALF_COURT_LENGTH, HOOP, TICK_SECONDS, GameState, Held, Loose,
-                   PlayerState, Team, ball_position, guarded_man)
+                   PlayerState, Team, ball_position, guarded_man, vlen)
 
 # ---------------------------------------------------------------------------
 # Tunable numbers. Grouped here so experiments can change them in one place
@@ -78,7 +78,7 @@ GUARD_DISTANCE = 4.0      # ft: how far a defender stays off their player, towar
 
 def clamp_length(v: np.ndarray, max_len: float) -> np.ndarray:
     """Shorten a vector to max_len if it's longer, keeping its direction."""
-    length = np.linalg.norm(v)
+    length = vlen(v)
     if length > max_len:
         return v / length * max_len
     return v
@@ -103,7 +103,7 @@ def avoidance_velocity(p: PlayerState, players: list[PlayerState],
     giving up space). Defenders always steer around their own teammates.
     """
     defender_route = p.team is Team.DEFENSE and p.cut_side in ("over", "under")
-    speed = np.linalg.norm(p.vel)
+    speed = vlen(p.vel)
     if speed < 0.5:
         return np.zeros(2)                 # standing still: nothing to avoid
     heading = p.vel / speed
@@ -125,7 +125,7 @@ def avoidance_velocity(p: PlayerState, players: list[PlayerState],
         half_width = 2 * PLAYER_RADIUS + clearance
         # Don't avoid someone you're arriving AT (a screener walking up to the
         # defender he's screening): only people clearly before the target count.
-        if p.target is not None and ahead >= np.linalg.norm(p.target - p.pos) - PLAYER_RADIUS:
+        if p.target is not None and ahead >= vlen(p.target - p.pos) - PLAYER_RADIUS:
             continue
         if 0 < ahead < lookahead and abs(side) < half_width and ahead < nearest_ahead:
             nearest, nearest_ahead, nearest_side = o, ahead, side
@@ -140,7 +140,7 @@ def avoidance_velocity(p: PlayerState, players: list[PlayerState],
     # are always passed on whichever side is clearer.)
     # (Not when this player has the ball himself: then there's no "ball side".)
     if (p.cut_side and ball_pos is not None and nearest.team is Team.DEFENSE
-            and np.linalg.norm(ball_pos - p.pos) > 1e-6):
+            and vlen(ball_pos - p.pos) > 1e-6):
         rel_ball = ball_pos - p.pos
         ball_side = 1.0 if heading[0] * rel_ball[1] - heading[1] * rel_ball[0] > 0 else -1.0
         away = ball_side if p.cut_side == "inside" else -ball_side
@@ -169,7 +169,7 @@ def steering_acceleration(p: PlayerState, players: list[PlayerState] | None = No
         desired = np.zeros(2)                         # no target: try to stop
     else:
         to_target = p.target - p.pos
-        dist = np.linalg.norm(to_target)
+        dist = vlen(to_target)
         if dist < 1e-6:
             desired = np.zeros(2)
         else:
@@ -198,7 +198,7 @@ def steering_acceleration(p: PlayerState, players: list[PlayerState] | None = No
     # Braking (the part of the correction that slows him down along his
     # direction of travel) gets the stronger MAX_DECEL; everything else
     # (speeding up, turning) is limited to MAX_ACCEL.
-    speed = np.linalg.norm(p.vel)
+    speed = vlen(p.vel)
     if speed > 1e-6:
         heading = p.vel / speed
         along = float(np.dot(needed, heading))
@@ -216,7 +216,7 @@ def direction_factor(p: PlayerState, vel: np.ndarray) -> float:
     """
     if p.facing is None:
         return 1.0
-    speed = np.linalg.norm(vel)
+    speed = vlen(vel)
     if speed < 1e-6:
         return 1.0
     c = float(np.dot(vel / speed, p.facing))            # 1 forward, 0 sideways, -1 backward
@@ -243,7 +243,7 @@ def update_facing(state: GameState) -> None:
     close out, he turns and runs (faces where he's going).
     """
     for p in state.players:
-        speed = np.linalg.norm(p.vel)
+        speed = vlen(p.vel)
         running = p.vel / speed if speed > 0.5 else p.facing
         if p.team is Team.OFFENSE:
             p.facing = running
@@ -253,24 +253,24 @@ def update_facing(state: GameState) -> None:
                 # reset keeps facing the rim too (a retreat dribble), instead of
                 # turning his back on his defender (Day 6).
                 to_hoop = HOOP - p.pos
-                p.facing = to_hoop / max(float(np.linalg.norm(to_hoop)), 1e-9)
+                p.facing = to_hoop / max(float(vlen(to_hoop)), 1e-9)
             continue
-        far = p.target is not None and np.linalg.norm(p.target - p.pos) > TURN_AND_RUN_DISTANCE
+        far = p.target is not None and vlen(p.target - p.pos) > TURN_AND_RUN_DISTANCE
         if p.match_vel is None or far:
             to_target = None if p.target is None else p.target - p.pos
-            if to_target is not None and np.linalg.norm(to_target) > 0.5:
-                p.facing = to_target / np.linalg.norm(to_target)
+            if to_target is not None and vlen(to_target) > 0.5:
+                p.facing = to_target / vlen(to_target)
             else:
                 p.facing = running
         else:
             man = guarded_man(state, p)
             d = man.pos - p.pos
-            p.facing = d / np.linalg.norm(d) if np.linalg.norm(d) > 1e-6 else p.facing
+            p.facing = d / vlen(d) if vlen(d) > 1e-6 else p.facing
 
 
 def is_set(p: PlayerState) -> bool:
     """A player who is nearly stopped is 'set': a screener, or a planted defender."""
-    return np.linalg.norm(p.vel) < SET_SPEED
+    return vlen(p.vel) < SET_SPEED
 
 
 def inverse_mass(p: PlayerState) -> float:
@@ -301,7 +301,7 @@ def resolve_collisions(players: list[PlayerState]) -> None:
         for j in range(i + 1, len(players)):
             a, b = players[i], players[j]
             delta = b.pos - a.pos
-            dist = np.linalg.norm(delta)
+            dist = vlen(delta)
             if dist >= min_dist:
                 continue
             # Direction from a to b. If they're exactly on top of each other,
@@ -336,7 +336,7 @@ def keep_in_bounds(p: PlayerState) -> None:
 def guard_spot(offensive_player: PlayerState) -> np.ndarray:
     """A spot between the player and the hoop, GUARD_DISTANCE off the player."""
     to_hoop = HOOP - offensive_player.pos
-    dist = np.linalg.norm(to_hoop)
+    dist = vlen(to_hoop)
     if dist < 1e-6:
         return offensive_player.pos.copy()
     return offensive_player.pos + to_hoop / dist * min(GUARD_DISTANCE, dist)
@@ -406,8 +406,8 @@ def update_planted(state: GameState) -> None:
             p.planted = False
             continue
         man = guarded_man(state, p)
-        man_speed = float(np.linalg.norm(man.vel)) if man is not None else 0.0
-        off_spot = float(np.linalg.norm(p.target - p.pos))
+        man_speed = float(vlen(man.vel)) if man is not None else 0.0
+        off_spot = float(vlen(p.target - p.pos))
         if p.planted:
             if off_spot > PLANT_RELEASE or man_speed >= PLANT_MAN_SPEED:
                 p.planted = False

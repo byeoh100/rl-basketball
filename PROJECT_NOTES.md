@@ -178,6 +178,18 @@ Outcomes: missed 61.7%, made 31.8%, steal 5.3%, interception 1.1%. **Many cells 
 
 ## 7. Known issues and what's next
 
+**Coach step 1 (environment): built Dec 27.** `coach_env.py` (`CoachEnv`, a Gymnasium `Env`; passes `check_env`), `test_coach_env.py` (7 tests). Decisions: observation = 4 clues (on-ball cushion, off-ball gap, off-ball sag off the man-rim line, help-side defender's distance to the rim), never the scheme's name; variation = positions jittered up to 1.5 ft, on-ball cushion ±0.75 ft, off-ball cushion ±1 ft, sag ±0.3, all stored in `DefenseState`; reward = expected points, no shaping; every possession terminated, never truncated. `plays.set_up_possession` + `call_play` split setup from the play call (old seeds replay exactly). The first ranges (sag ±0.15, fixed off-ball cushion) left the schemes 100% identifiable; the final ranges give 91% (`coach_clues.png`).
+**Finding (value of information, `coach_value_check.py`):** all 7 plays run from each of 1,200 identical starts (common random numbers), coaches judged on 400 held-out starts. Best single play (pick and roll left) 0.859; told the scheme's name +0.026 ± 0.029 (not clearly real); reading the 4 clues (nearest-neighbour) **+0.064 ± 0.030**. The clues beat the privileged label: inside tight man, a close on-ball defender flips the best play from pick and roll to isolation. Decision: keep the environment as is; there's a real signal (~7%) to learn.
+- Bug found by the 8,400-possession run: pick plays (and the give-and-go) could try to pass while the handler's own shot was in its release; guarded, with a regression test (seed 20651, pick and pop right).
+- Rollout speed preview for step 2: 8,400 possessions in 113 s on 2 cores (~74/s vs ~40/s on one).
+
+**Coach step 2 (fast rollouts, inference): built Dec 29.**
+- Profile: 41% of sim time was `np.linalg.norm` on 2-number vectors (480,000 calls per 60 possessions), almost all per-call overhead. `state.vlen` (math.hypot) replaces it in the sim code: 26.4 -> 38.1 possessions/s (+44%).
+- Determinism: hypot and norm differ in the last bit (max 7e-15 ft) in 17% of calls; that flips 39 of 1,400 possessions (3%), statistics unchanged (mean expected points 0.858 vs 0.859, +0.000 ± 0.002). Small differences grow over many steps; exact replay holds within one code version. New baseline accepted: calibration still 32% get-past; value check unchanged (clues +0.061 ± 0.031).
+- `rollout_bench.py`: serial 36.4/s; synchronous vector env (8 envs, 1 process) 36.4/s (a batched interface alone gains nothing); asynchronous vector env 65.3/s on 2 processes (1.80x), 66.3/s on 4 (no gain past the core count). `SAME_STEP` autoreset, since the default would waste every other call on one-step episodes.
+- `batching_experiment.py` + `batching_curve.png`: the policy network levels off near batch 128 at ~1.7M decisions/s (23x batch 1); batched 2-D lengths level off near 512 at ~139M/s (130x np.linalg.norm one at a time), dropping slightly at 4,096 (cache). Time per call is flat (fixed cost) to ~16, then grows with the batch.
+- Bottleneck: the policy decides ~25,000x faster than the sim runs possessions, so batching decisions is irrelevant here; for Helm's LLM agents it's the reverse.
+
 **Next: the play-calling coach** (the pivot to interview topics). Each episode is one possession; the coach sees clues about the defense, picks one of the 7 plays, and gets the possession's expected points as reward.
 1. Environment wrapper (`reset`/`step`), observation of clues rather than the scheme's name: RL environments.
 2. Fast rollouts across both cores, batched decisions, throughput measured: inference.

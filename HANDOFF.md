@@ -32,6 +32,13 @@ Tick: hold_shooter, defense_tick, meet_the_pass, set_loose_ball_chasers, physics
 ## Current results (after audit fixes)
 Sprint 3.3 s, agility 11.1. C&S 33.5% (NBA 37.4), pull-up 27.3% (33.3). Drive-line drill: past 35%, stripped 15%. Contained: reset 89%. Behind-board shots 0/49. Matrix EP (150/cell, tight/sag/switch): PnR/pop ~0.87-0.89 / 1.05 / ~0.6; give-go 0.69 / 1.05 / 0.93; iso 0.54 / 1.09 / 1.02. Many cells +/-0.00 (identical starts -> identical shots). Outcomes: missed 62%, made 32%, steal 5%, INT 1%. Held-out iso (driver finishes) vs tight: 0.56 PPP (NBA ~0.92), 48% turnovers (68/70 strips during reflex crossovers).
 
+## Coach step 1 DONE (Dec 27)
+coach_env.py: CoachEnv(gym.Env), Discrete(7) plays, obs Box(4) = [on_ball_cushion, off_ball_gap, off_ball_sag (off man-rim line), help_depth (help-side defender to rim)], raw ft. Variation stored in DefenseState (on_ball_distance, cushion, max_sag; None = scheme default): jitter 1.5 ft, cushion +-0.75, off-ball +-1.0, sag +-0.3 -> scheme 91% identifiable by kNN (first try +-0.15 sag gave 100%). Reward = expected points; terminated always, truncated never; info has scheme (eval only). plays.set_up_possession/call_play split (old seeds identical, checksum verified). 77 tests.
+VALUE CHECK (coach_value_check.py, 1,200 starts x 7 plays, common random numbers, 400 held out): best single play 0.859; scheme-name oracle +0.026+-0.029; kNN on clues +0.064+-0.030 -> real signal, env kept as is. Clues beat the privileged label (within tight man, cushion flips best play). Fixed: pass attempts while handler mid-shot (finish/give/go phases). 2-core rollouts ~74 poss/s. 78 tests.
+
+## Coach step 2 DONE (Dec 29)
+Profile: np.linalg.norm on 2-vectors = 41% of time -> state.vlen (math.hypot) in sim code: 26.4 -> 38.1 poss/s. Determinism: last-bit differences flipped 3% of possessions, stats unchanged (+0.000+-0.002) -> new baseline accepted (calibration still 32%). rollout_bench.py: serial 36/s, SyncVectorEnv 36/s, AsyncVectorEnv 2 procs 65/s (1.8x), 4 procs 66/s; SAME_STEP autoreset (one-step episodes). batching_experiment.py/batching_curve.png: policy net plateaus ~batch 128 at 1.7M decisions/s (23x); batched hypot ~512 at 139M/s (130x norm loop). Policy ~25,000x faster than sim -> sim is the bottleneck (reverse at Helm). 81 tests.
+
 ## Next: play-calling coach (interview-topic project)
 Episode = 1 possession; obs = clues about the defense (not the scheme id); action = 1 of 7 plays; reward = expected points. Steps:
 1. Env wrapper reset/step [RL envs]. MUST add start-position / defense-parameter variation: only 3 unique starts now -> a learner memorizes a 3-row table.

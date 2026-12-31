@@ -27,7 +27,7 @@ import numpy as np
 
 from ball import start_crossover
 from state import (COURT_WIDTH, HOOP, TICK_SECONDS, GameState, Held, PlayerState, Team, behind_backboard,
-                   distance_to_hoop, has_beaten)
+                   distance_to_hoop, has_beaten, vlen)
 
 DRIVE_ANGLE = np.radians(45)   # the driving line: this far off the line to the rim, toward the drive side
 CARROT = 12.0           # ft: the target sits this far ahead along the line (a "carrot" he chases).
@@ -48,7 +48,7 @@ RESET_UP = 4.0          # ...and to a spot at least this far in front of the rim
 def rim_frame(h: PlayerState) -> tuple[np.ndarray, np.ndarray]:
     """(toward the rim, to his right) unit vectors, from the handler's spot."""
     to_rim = HOOP - h.pos
-    to_rim = to_rim / max(np.linalg.norm(to_rim), 1e-9)
+    to_rim = to_rim / max(vlen(to_rim), 1e-9)
     return to_rim, np.array([to_rim[1], -to_rim[0]])
 
 
@@ -63,7 +63,7 @@ def on_ball_defender(state: GameState, h: PlayerState) -> PlayerState | None:
     if d is not None:
         return d
     defenders = [p for p in state.players if p.team is Team.DEFENSE]
-    return min(defenders, key=lambda p: np.linalg.norm(p.pos - h.pos)) if defenders else None
+    return min(defenders, key=lambda p: vlen(p.pos - h.pos)) if defenders else None
 
 
 def is_beaten(h: PlayerState, d: PlayerState | None) -> bool:
@@ -132,11 +132,11 @@ def is_cut_off(state: GameState, h: PlayerState) -> bool:
     if h.drive_side is None or d is None or h.turned_corner or is_beaten(h, d):
         return False
     rel = d.pos - h.pos
-    if np.linalg.norm(rel) > CUT_OFF_DISTANCE:
+    if vlen(rel) > CUT_OFF_DISTANCE:
         return False
     heading = drive_heading(h)
     ahead = float(rel @ heading)
-    return ahead > 0 and float(np.linalg.norm(rel - heading * ahead)) < CUT_OFF_WIDTH
+    return ahead > 0 and float(vlen(rel - heading * ahead)) < CUT_OFF_WIDTH
 
 
 def track_drive(state: GameState, h: PlayerState) -> None:
@@ -179,7 +179,7 @@ def start_reset(state: GameState, h: PlayerState) -> None:
     out of bounds, and he reset every tick in the corner (a Day 6 bug).
     """
     rel = h.pos - HOOP
-    radius = min(float(np.linalg.norm(rel)) + RESET_DISTANCE, RESET_MAX_RADIUS)
+    radius = min(float(vlen(rel)) + RESET_DISTANCE, RESET_MAX_RADIUS)
     rel = np.array([rel[0], max(rel[1], 0.0)])               # behind the rim: keep his SIDE of the court
     # (arctan2 behind the rim on the left gave about -2.7 rad, which the clip
     # below turned into the RIGHT side: he reset across the backboard)
@@ -194,7 +194,7 @@ def start_reset(state: GameState, h: PlayerState) -> None:
 
 
 def reset_done(h: PlayerState) -> bool:
-    return h.reset_to is not None and float(np.linalg.norm(h.pos - h.reset_to)) < 1.0
+    return h.reset_to is not None and float(vlen(h.pos - h.reset_to)) < 1.0
 
 
 def clear_drives(state: GameState) -> None:

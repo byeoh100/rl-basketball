@@ -21,6 +21,8 @@ import copy
 from dataclasses import dataclass, field
 from enum import Enum
 
+import math
+
 import numpy as np
 
 # ---------------------------------------------------------------------------
@@ -262,6 +264,16 @@ class GameState:
         return copy.deepcopy(self)
 
 
+def vlen(v) -> float:
+    """
+    Length of a 2-D vector (step 2, Dec 29). The same number as np.linalg.norm,
+    computed with plain arithmetic: np.linalg.norm spends most of its time on
+    per-call setup (type checks, dispatch), and the sim calls it ~8,000 times per
+    possession; profiling showed it was 41% of the runtime.
+    """
+    return math.hypot(v[0], v[1])
+
+
 # ---------------------------------------------------------------------------
 # Hands (Day 5). A hand is a point: it rests at a shoulder and can reach out
 # about 2.5 ft. Shoulders sit either side of the body, relative to facing.
@@ -358,7 +370,7 @@ def has_beaten(driver: PlayerState, defender: PlayerState | None) -> bool:
 
 
 def distance_to_hoop(pos: np.ndarray) -> float:
-    return float(np.linalg.norm(pos - HOOP))
+    return float(vlen(pos - HOOP))
 
 
 def is_three_pointer(pos: np.ndarray) -> bool:

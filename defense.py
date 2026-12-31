@@ -32,7 +32,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from state import (HOOP, GameState, Held, Pass, PlayerState, Team, ball_position, distance_to_hoop, guarded_man,
-                   has_beaten)
+                   has_beaten, vlen)
 
 SCHEME_NAMES = ["tight man", "sagging man", "switch everything"]
 
@@ -65,7 +65,7 @@ SWITCH_COOLDOWN_TICKS = 15  # 1.5 s between switches
 
 def toward(a: np.ndarray, b: np.ndarray, feet: float) -> np.ndarray:
     d = b - a
-    n = np.linalg.norm(d)
+    n = vlen(d)
     return a.copy() if n < 1e-9 else a + d / n * min(feet, n)
 
 
@@ -98,14 +98,14 @@ def ball_you_man(state: GameState, man: PlayerState, scheme: Scheme) -> np.ndarr
     ball = ball_position(state)
     # Stay a cushion off him toward the hoop, more while he's running (so a
     # chaser has room to react).
-    chase = min(CHASE_CUSHION_MAX, CHASE_CUSHION_PER_FTS * float(np.linalg.norm(man.vel)))
+    chase = min(CHASE_CUSHION_MAX, CHASE_CUSHION_PER_FTS * float(vlen(man.vel)))
     # Shading scales with how far he is from the ball: a man standing next to the
     # ball (a screener) gets almost no shading, so his defender drops BEHIND the
     # screen toward the hoop instead of stepping into his own teammate.
-    shade = min(2.0, 0.25 * float(np.linalg.norm(ball - man.pos)))
+    shade = min(2.0, 0.25 * float(vlen(ball - man.pos)))
     deny = toward(toward(man.pos, ball, shade), HOOP, scheme.cushion + chase)
     help_spot = HOOP + (ball - HOOP) * 0.3
-    far = np.clip((np.linalg.norm(man.pos - ball) - 10.0) / 25.0, 0.0, 1.0)
+    far = np.clip((vlen(man.pos - ball) - 10.0) / 25.0, 0.0, 1.0)
     return deny + (help_spot - deny) * far * scheme.max_sag
 
 
@@ -134,10 +134,10 @@ def update_help(state: GameState, scheme: Scheme) -> None:
         return
     if d.helper is None:
         others = [p for p in state.players if p.team is Team.DEFENSE and p is not on_ball]
-        helper = min(others, key=lambda p: np.linalg.norm(p.pos - h.pos))
+        helper = min(others, key=lambda p: vlen(p.pos - h.pos))
         helpers_man = man_of(state, helper)
         rest = [p for p in others if p is not helper]
-        rotator = min(rest, key=lambda p: np.linalg.norm(p.pos - helpers_man.pos))
+        rotator = min(rest, key=lambda p: vlen(p.pos - helpers_man.pos))
         d.helper, d.rotator = helper.player_id, rotator.player_id
         state.events.append(f"t={state.tick/10:.1f} {helper.player_id} helps on the drive, "
                             f"{rotator.player_id} rotates to {helpers_man.player_id}")
@@ -158,7 +158,7 @@ def update_screens(state: GameState, scheme: Scheme) -> None:
     if on_ball is None:
         return
     screener = next((o for o in state.players if o.team is Team.OFFENSE and o is not h
-                     and np.linalg.norm(o.pos - on_ball.pos) < SCREEN_DISTANCE), None)
+                     and vlen(o.pos - on_ball.pos) < SCREEN_DISTANCE), None)
     if screener is None:
         return
     if scheme.screen == "switch":
@@ -192,7 +192,7 @@ def defender_target(state: GameState, p: PlayerState) -> np.ndarray:
     if isinstance(state.ball, Pass) and state.ball.target == man.player_id:
         return toward(man.pos, HOOP, CLOSEOUT_GAP)                # close out on the pass
     p.match_vel = man.vel.copy()                                  # mirror him
-    speed = float(np.linalg.norm(man.vel))
+    speed = float(vlen(man.vel))
     p.match_dir = man.vel / speed if speed > 0.5 else None        # the direction he's committed to
     if isinstance(state.ball, Held) and state.ball.holder == man.player_id:
         return toward(man.pos, HOOP, scheme.on_ball_distance)     # on the ball

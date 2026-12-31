@@ -42,7 +42,7 @@ from defense import SCHEME_NAMES
 from plays import PLAY_NAMES, PLAYS, call_play, set_up_possession
 from sim import tick
 from plays import run_play
-from state import HOOP, GameState, Held, PlayerState, Team, ball_position, distance_to_hoop, guarded_man
+from state import HOOP, GameState, Held, PlayerState, Team, ball_position, distance_to_hoop, guarded_man, vlen
 
 CLUE_NAMES = ("on_ball_cushion", "off_ball_gap", "off_ball_sag", "help_depth")
 POSITION_JITTER = 1.5   # ft
@@ -54,9 +54,9 @@ OFF_BALL_SPREAD = 1.0   # ft; the off-ball cushion also differs by scheme, so it
 def distance_off_line(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
     """Perpendicular distance from point p to the infinite line through a and b."""
     ab = b - a
-    n = float(np.linalg.norm(ab))
+    n = float(vlen(ab))
     if n < 1e-9:
-        return float(np.linalg.norm(p - a))
+        return float(vlen(p - a))
     return abs(float(ab[0] * (p - a)[1] - ab[1] * (p - a)[0])) / n
 
 
@@ -66,14 +66,14 @@ def clues(state: GameState) -> np.ndarray:
     defenders = [p for p in state.players if p.team is Team.DEFENSE]
     on_ball = next(d for d in defenders if guarded_man(state, d) is handler)
     off_ball = [d for d in defenders if d is not on_ball]
-    cushion = float(np.linalg.norm(on_ball.pos - handler.pos))
+    cushion = float(vlen(on_ball.pos - handler.pos))
     gaps, sags = [], []
     for d in off_ball:
         man = guarded_man(state, d)
-        gaps.append(float(np.linalg.norm(d.pos - man.pos)))
+        gaps.append(float(vlen(d.pos - man.pos)))
         sags.append(distance_off_line(d.pos, man.pos, HOOP))
     ball = ball_position(state)
-    help_side = max(off_ball, key=lambda d: float(np.linalg.norm(d.pos - ball)))
+    help_side = max(off_ball, key=lambda d: float(vlen(d.pos - ball)))
     return np.array([cushion, np.mean(gaps), np.mean(sags), distance_to_hoop(help_side.pos)], dtype=np.float32)
 
 

@@ -42,7 +42,7 @@ import numpy as np
 from ball import end
 from physics import SET_SPEED
 from state import (TICK_SECONDS, GameState, Held, Outcome, ShotWindup, Team, behind_backboard,
-                   distance_to_hoop, is_three_pointer)
+                   distance_to_hoop, is_three_pointer, vlen)
 
 # Release times (seconds)
 RELEASE_LAYUP = 0.0
@@ -78,7 +78,7 @@ def release_seconds(distance: float, speed: float) -> float:
 
 
 def nearest_defender_gap(state: GameState, pos: np.ndarray) -> float:
-    return min(float(np.linalg.norm(p.pos - pos)) for p in state.players if p.team is Team.DEFENSE)
+    return min(float(vlen(p.pos - pos)) for p in state.players if p.team is Team.DEFENSE)
 
 
 def screened_off(state: GameState, defender, shooter) -> bool:
@@ -95,7 +95,7 @@ def screened_off(state: GameState, defender, shooter) -> bool:
         if o.team is not Team.OFFENSE or o is shooter:
             continue
         t = float(np.dot(o.pos - a, d)) / length_sq
-        if 0.0 < t < 1.0 and np.linalg.norm(o.pos - (a + t * d)) < SCREEN_BLOCK_WIDTH:
+        if 0.0 < t < 1.0 and vlen(o.pos - (a + t * d)) < SCREEN_BLOCK_WIDTH:
             return True
     return False
 
@@ -105,7 +105,7 @@ def contest_gap(state: GameState, shooter) -> float:
     How open is the shooter? The distance to the nearest defender who can
     actually contest: defenders screened off by an offensive player don't count.
     """
-    gaps = [float(np.linalg.norm(p.pos - shooter.pos)) for p in state.players
+    gaps = [float(vlen(p.pos - shooter.pos)) for p in state.players
             if p.team is Team.DEFENSE and not screened_off(state, p, shooter)]
     return min(gaps, default=np.inf)
 
@@ -116,7 +116,7 @@ def start_shot(state: GameState, tag: str = "designed") -> None:
     assert state.shot is None, "already shooting"
     shooter = state.players[state.ball.holder]
     distance = distance_to_hoop(shooter.pos)
-    speed = float(np.linalg.norm(shooter.vel))
+    speed = float(vlen(shooter.vel))
     seconds = release_seconds(distance, speed)
     state.shot = ShotWindup(shooter.player_id,
                             release_tick=state.tick + round(seconds / TICK_SECONDS),
@@ -169,7 +169,7 @@ def shot_value_now(state: GameState, shooter) -> float:
     """
     distance = distance_to_hoop(shooter.pos)
     value = 3 if is_three_pointer(shooter.pos) else 2
-    p = make_probability(distance, contest_gap(state, shooter), float(np.linalg.norm(shooter.vel)),
+    p = make_probability(distance, contest_gap(state, shooter), float(vlen(shooter.vel)),
                          behind_backboard(shooter.pos))
     return p * value
 

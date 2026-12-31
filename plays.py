@@ -40,7 +40,7 @@ from moves import counter, drive_target, is_contained, reset_done, start_drive, 
 from physics import stagger_reactions
 from shot import LAYUP_RANGE, nearest_defender_gap, start_shot
 from state import (COURT_WIDTH, HALF_COURT_LENGTH, HOOP, PLAYERS_PER_TEAM, TICK_SECONDS, DefenseState, GameState,
-                   Held, PlayState, PlayerState, Team, behind_backboard, distance_to_hoop, is_three_pointer)
+                   Held, PlayState, PlayerState, Team, behind_backboard, distance_to_hoop, is_three_pointer, vlen)
 
 PLAY_NAMES = ["pick and roll left", "pick and roll right", "pick and pop left", "pick and pop right",
               "give and go inside", "give and go outside", "isolation"]
@@ -294,7 +294,7 @@ def pick_play(side: str, finish: str) -> Play:
         """
         if "screen" not in state.play.spots:
             h, d = P(state, "handler"), defender_of(state, 0)
-            to_hoop = (HOOP - h.pos) / np.linalg.norm(HOOP - h.pos)
+            to_hoop = (HOOP - h.pos) / vlen(HOOP - h.pos)
             perp = np.array([to_hoop[1], -to_hoop[0]])          # sideways, relative to the drive
             if (perp[0] < 0) != (side == "left"):
                 perp = -perp
@@ -310,7 +310,7 @@ def pick_play(side: str, finish: str) -> Play:
         if state.tick < state.defense.no_switch_until:
             return True                    # the defense already switched it: the screen did its job
         s = P(state, "screener")
-        return np.linalg.norm(s.pos - screen_spot(state)) < 0.5 and np.linalg.norm(s.vel) < 1.0
+        return vlen(s.pos - screen_spot(state)) < 0.5 and vlen(s.vel) < 1.0
 
     def use_screen(state):
         P(state, "screener").target = P(state, "screener").pos.copy()     # stays set
@@ -364,7 +364,7 @@ def give_and_go(cut_side: str) -> Play:
             return
         receiver = max(options, key=lambda p: nearest_defender_gap(state, p.pos))
         fillers = [p for p in mates if p is not receiver]
-        filler = min(fillers, key=lambda p: np.linalg.norm(p.pos - TOP))
+        filler = min(fillers, key=lambda p: vlen(p.pos - TOP))
         state.play.roles.update(receiver=receiver.player_id, filler=filler.player_id)
         throw_pass(state, receiver.player_id)
 
