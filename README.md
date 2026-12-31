@@ -37,11 +37,11 @@ Expected points per possession on 1,500 held-out starts (every play scored from 
 | 5. RL | REINFORCE with a GRPO-style group baseline (8 plays per start, same seed) and a KL penalty to the imitation policy | 0.819 → 0.920; stronger anchors stay near the flawed rulebook |
 | 6. Robustness | Seeds, run configs and JSON logs, distribution shift, domain randomization | Seed spread 0.004, exact reproduction; the results in the table above |
 
-The charts for each step: [batching](batching_curve.png), [surrogate](surrogate_report.png), [imitation](imitation_report.png), [RL](rl_report.png), [robustness](robustness_report.png), [domain randomization](domain_randomization_report.png).
+The charts for each step: [batching](media/batching_curve.png), [surrogate](media/surrogate_report.png), [imitation](media/imitation_report.png), [RL](media/rl_report.png), [robustness](media/robustness_report.png), [domain randomization](media/domain_randomization_report.png).
 
 <p>
-<img src="rl_report.png" width="49%" alt="RL learning curves for three KL weights">
-<img src="robustness_report.png" width="49%" alt="Every coach in three worlds">
+<img src="media/rl_report.png" width="49%" alt="RL learning curves for three KL weights">
+<img src="media/robustness_report.png" width="49%" alt="Every coach in three worlds">
 </p>
 
 ## What it taught
@@ -73,4 +73,4 @@ python export_explorer.py             # data for the explorer
 python -m http.server -d explorer     # then open http://localhost:8000
 ```
 
-Key files: `coach_env.py` (environment), `plays.py` / `defense.py` / `ball.py` / `physics.py` (simulator), `surrogate.py`, `imitation.py`, `rl.py`, `robustness.py`, `domain_randomization.py`, `explorer/`. Design notes and every decision: [PROJECT_NOTES.md](PROJECT_NOTES.md).
+Key files: `coach_env.py` (environment), `plays.py` / `defense.py` / `ball.py` / `physics.py` (simulator), `surrogate.py`, `imitation.py`, `rl.py`, `robustness.py`, `domain_randomization.py`, `explorer/`. Trained models are in `models/`, the held-out evaluation tables in `eval/`, charts and GIFs in `media/`, run logs in `runs/`. Design notes and every decision: [PROJECT_NOTES.md](PROJECT_NOTES.md).

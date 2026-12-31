@@ -13,7 +13,7 @@ The browser can't run the Python sim, so this script runs it ahead of time:
     RL beta 0 trained on mix-and-match defenses), so the page computes their
     calls live, for any clues
   - each coach's average expected points per defense, from the large held-out
-    tables (eval_table.npz, eval_hybrid.npz, and eval_random.npz made here)
+    tables (eval/eval_table.npz, eval/eval_hybrid.npz, and eval/eval_random.npz made here)
 Run:  python export_explorer.py
 View: open the hosted page, or serve the folder (python -m http.server -d explorer) and open
       http://localhost:8000 (browsers don't let a page opened as a plain file read its data file)
@@ -43,9 +43,9 @@ DEFENSES = [  # label, CoachEnv settings, first seed
     ("hybrid (never seen in training)", dict(scheme_id=3), 740000),
     ("random mix-and-match", dict(randomize_defense=True), 750000),
 ]
-COACHES = [("Imitation student (copies the rulebook)", "imitation_policy.pt"),
-           ("RL coach", "rl_policy_beta0.pt"),
-           ("RL coach, trained on mix-and-match defenses", "rl_policy_beta0_randomized.pt")]
+COACHES = [("Imitation student (copies the rulebook)", "models/imitation_policy.pt"),
+           ("RL coach", "models/rl_policy_beta0.pt"),
+           ("RL coach, trained on mix-and-match defenses", "models/rl_policy_beta0_randomized.pt")]
 
 
 def r1(x: float) -> float:
@@ -124,11 +124,11 @@ if __name__ == "__main__":
     jobs = [(label, settings, first + i) for label, settings, first in DEFENSES for i in range(STARTS)]
     with Pool(2) as pool:
         recorded = pool.map(record_start, jobs, chunksize=4)
-        random_table = world_table(dict(randomize_defense=True), 95000, "eval_random.npz", n=600, pool=pool)
+        random_table = world_table(dict(randomize_defense=True), 95000, "eval/eval_random.npz", n=600, pool=pool)
     by_defense = {label: recorded[i * STARTS:(i + 1) * STARTS] for i, (label, _, _) in enumerate(DEFENSES)}
 
     tr = score_table(1500)
-    hyb = dict(np.load("eval_hybrid.npz"))
+    hyb = dict(np.load("eval/eval_hybrid.npz"))
     tables = {DEFENSES[s][0]: (tr["clues"][tr["scheme"] == s], tr["R"][tr["scheme"] == s]) for s in range(3)}
     tables[DEFENSES[3][0]] = (hyb["clues"], hyb["R"])
     tables[DEFENSES[4][0]] = (random_table["clues"], random_table["R"])
