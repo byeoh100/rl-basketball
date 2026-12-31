@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play-calling coach explorer</title>
+<meta name="claude:search" content="An interactive basketball play-calling explorer. Pick a defense or draw a random one, see how three trained coaches (an imitation student, an RL coach, and an RL coach trained on randomized defenses) would call the play, drag the four defensive clues to watch their decisions change, and replay any of the seven plays on a half-court diagram. Like a playbook viewer combined with a reinforcement learning policy visualizer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8eef6);--soft:light-dark(#5a6b80,#9aaabd);--line:light-dark(#dfe6ee,#22344b);--sky:light-dark(#4fb3e8,#1d5f86);--wood:light-dark(#f1d6a8,#3a2c1a);--paint:light-dark(#e9c088,#4a3720);--o:#ff7a1a;--d:light-dark(#10223a,#cfe3f5);--panel:light-dark(#f4f8fb,#102236)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.05;margin:0}
+.band{padding-block:clamp(20px,3vw,44px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--o);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--sky);color:#06223a}
+:root[data-theme=dark] .top,:root:not([data-theme=light]) .top{color:light-dark(#06223a,#eaf6ff)}
+.top h1{font-size:clamp(32px,4.4vw,50px);font-weight:700;max-width:22ch}
+.top p{max-width:68ch;margin:.7em 0 0;font-size:17px}
+.figs{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:20px}
+.figs div{font-size:14px}.figs b{display:block;font:700 30px/1.1 Outfit,sans-serif}
+</style>
+<header class="band top"><div class="wrap">
+  <h1>RL fixed the rulebook's mistakes, then broke on a defense it had never seen</h1>
+  <p>A coach sees four clues about how the defense sets up and calls one of seven plays. Pick a defense, compare how three coaches call it, drag the clues, and replay any play from the same starting moment with the same luck.</p>
+  <div class="figs">
+    <div><b>0.82 → 0.92</b>points per possession: imitation student → RL coach</div>
+    <div><b>0.79</b>RL coach against the unseen hybrid defense (worst of all)</div>
+    <div><b>0.88</b>after training on mix-and-match defenses (best there)</div>
+  </div>
+</div></header>
+
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:start}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}}
+.picker{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.picker button,.ghost{min-height:44px;padding:8px 14px;border:1.5px solid var(--line);background:var(--bg);border-radius:999px;font-weight:500;font-size:15px}
+.picker button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.courtbox{background:var(--wood);border-radius:14px;padding:10px;position:relative}
+svg.court{display:block;width:100%;height:auto}
+.status{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:15px}
+.status strong{font-family:Outfit,sans-serif;font-size:20px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.settings{font-size:14px;color:var(--soft);margin:8px 0 0}
+.legend-inline{font-size:13px;color:var(--soft)}
+</style>
+<main class="band"><div class="wrap app">
+  <section aria-label="Court">
+    <div class="picker" id="picker" role="group" aria-label="Defense"></div>
+    <div class="courtbox"><svg class="court" id="court" viewBox="-1 -1 52 49" role="img" aria-label="Half court with offense in orange and defense in navy"></svg></div>
+    <div class="status">
+      <div><span id="nowPlay">Setup</span><br><strong id="result">Pick a play to replay it</strong></div>
+      <div class="row">
+        <button class="ghost" id="prev" aria-label="Previous recorded possession">Previous</button>
+        <span id="counter" class="legend-inline"></span>
+        <button class="ghost" id="next" aria-label="Next recorded possession">Next</button>
+        <button class="ghost" id="speed">Speed 1×</button>
+      </div>
+    </div>
+    <p class="settings" id="settings"></p>
+    <p class="legend-inline">Orange: offense (the handler starts with the ball). Navy: defense. Replays are recorded runs of the full simulator.</p>
+  </section>
+
+<style>
+.panel h2{font-size:24px;margin-bottom:6px}
+.sub{color:var(--soft);font-size:14px;margin:0 0 12px}
+.clues{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 18px;margin-bottom:8px}
+@media(max-width:480px){.clues{grid-template-columns:minmax(0,1fr)}}
+.clue label{display:flex;justify-content:space-between;font-size:14px;font-weight:500}
+.clue output{font-variant-numeric:tabular-nums;color:var(--soft)}
+.clue input{width:100%;height:32px;accent-color:var(--o)}
+.edited{font-size:13px;color:var(--o);min-height:1.4em;margin:0 0 6px}
+table.calls{width:100%;border-collapse:collapse;font-size:14px}
+.calls th{font-weight:600;text-align:left;font-size:12.5px;color:var(--soft);padding:4px 4px 6px;vertical-align:bottom}
+.calls td{padding:5px 4px;border-top:1px solid var(--line);vertical-align:middle}
+.calls tr.play{cursor:pointer}
+.calls tr.play:hover td,.calls tr.play.on td{background:var(--panel)}
+.calls .nm{font-weight:500;white-space:nowrap}
+.bar{height:16px;background:var(--line);border-radius:3px;position:relative;overflow:hidden;min-width:44px}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--c);border-radius:3px}
+.bar span{position:absolute;right:4px;top:-1px;font-size:11.5px;font-variant-numeric:tabular-nums}
+.pts{font-variant-numeric:tabular-nums;white-space:nowrap}
+.best{color:var(--o);font-weight:700}
+.tag{font-size:11px;font-weight:600;background:var(--ink);color:var(--bg);border-radius:4px;padding:0 5px;margin-left:4px}
+.calls.dim .pts{opacity:.35}
+.keyrow{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--soft);margin-top:8px}
+.keyrow i{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c);margin-right:5px}
+</style>
+  <section class="panel" aria-label="Coaches">
+    <h2>How each coach calls it</h2>
+    <p class="sub">Each coach is a small neural network running live in your browser. Drag a clue to see when they change their minds.</p>
+    <div class="clues" id="clues"></div>
+    <p class="edited" id="edited"></p>
+    <div class="scroll">
+    <table class="calls" id="calls">
+      <thead><tr><th>Play</th><th>Imitation student</th><th>RL coach</th><th>RL, mix-and-match</th><th>Points here</th></tr></thead>
+      <tbody id="callsBody"></tbody>
+    </table>
+    </div>
+    <div class="keyrow"><span><b class="tag">rule</b> the rulebook's call</span><span><b class="best">Orange</b>: best play from this start</span><span>Click a play to replay it</span></div>
+  </section>
+</div></main>
+
+<style>
+.avg{background:var(--panel)}
+.avg h2{font-size:clamp(24px,3vw,32px)}
+.multi{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:18px;margin-top:16px}
+.card h3{font-size:17px;margin-bottom:8px}
+.hb{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3em;gap:6px;align-items:center;font-size:13px;margin:3px 0}
+.hb .t{height:12px;background:var(--line);border-radius:3px;position:relative}
+.hb .t i{position:absolute;inset:0 auto 0 0;background:var(--c);border-radius:3px}
+.hb b{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.note{font-size:13px;color:var(--soft);margin-top:12px;max-width:80ch}
+</style>
+<section class="band avg"><div class="wrap">
+  <h2>Averages: who wins against which defense</h2>
+  <p class="note" style="margin-top:6px">Expected points per possession over large held-out sets (about 500 starts per named defense, 1,000 for the hybrid, 600 random), every play scored from each start with the same luck. Bars start at 0.5.</p>
+  <div class="multi" id="multi"></div>
+</div></section>
+
+<style>
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px 32px}
+.how h3{font-size:18px;margin-bottom:4px}.how p{margin:0;font-size:15px}
+footer{font-size:13px;color:var(--soft)}
+</style>
+<section class="band"><div class="wrap">
+  <div class="how">
+    <div><h3>The rulebook expert</h3><p>Coaching advice, written before seeing any results: sagging off the ball or loose on it → pick and pop; tight on the ball → backdoor give and go; otherwise → isolation. It scores 0.81, worse than always running pick and roll (0.88).</p></div>
+    <div><h3>Imitation, then RL</h3><p>A network copied the rulebook (99.8% agreement), then improved by trial and error, GRPO style: 8 plays sampled per start, each compared with its group's average from the same random seed. It dropped the backdoor against tight man and learned isolation against sagging man.</p></div>
+    <div><h3>Robustness</h3><p>Against a hybrid defense (tight on the ball, sagging off it) the RL coach called isolation 93% of the time and finished last. Training on randomly mixed defenses made it the best coach there, without costing anything on the original three.</p></div>
+  </div>
+  <footer><p>Simulator, environment, models and analysis: a Python and PyTorch project (rl-basketball on GitHub). Points are expected points: make chance × shot value at release, so luck on the shot itself doesn't count.</p></footer>
+</div></section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLS = ['#1D9E75', '#ff7a1a', '#7F77DD'];
+const SHORT = ['tight man', 'sagging man', 'switch', 'hybrid', 'random'];
+const SCHEME = {'tight man': 'no help on drives, fights over screens', 'sagging man': 'helps on drives, goes under screens',
+  'switch everything': 'no help on drives, switches every screen', 'hybrid (never seen in training)': 'helps on drives, fights over screens'};
+const CLUES = [['On-ball cushion', 'ft'], ['Off-ball gap', 'ft'], ['Off-ball sag', 'ft'], ['Help depth', 'ft']];
+const NS = 'http://www.w3.org/2000/svg';
+let meta, starts = {}, st = {d: 0, i: 0, play: null, clues: null, speed: 1};
+let anim = null;
+
+// ---- court ----
+const court = $('court');
+function el(tag, attrs, parent = court) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+function drawCourt() {
+  const line = {fill: 'none', stroke: 'currentColor', 'stroke-width': 0.18, opacity: 0.55};
+  court.style.color = getComputedStyle(document.body).color;
+  el('rect', {x: 17, y: 0, width: 16, height: 19, fill: 'var(--paint)'});
+  el('rect', {x: 0, y: 0, width: 50, height: 47, ...line});
+  el('rect', {x: 17, y: 0, width: 16, height: 19, ...line});
+  el('circle', {cx: 25, cy: 19, r: 6, ...line});
+  el('path', {d: 'M3 0 V14.2 A23.75 23.75 0 0 0 47 14.2 V0', ...line});
+  el('path', {d: 'M21 5.25 A4 4 0 0 0 29 5.25', ...line});
+  el('line', {x1: 22, y1: 4, x2: 28, y2: 4, stroke: 'currentColor', 'stroke-width': 0.45});
+  el('circle', {cx: 25, cy: 5.25, r: 0.75, fill: 'none', stroke: '#e0542a', 'stroke-width': 0.3});
+  el('path', {d: 'M0 47 H50', stroke: 'currentColor', 'stroke-width': 0.3, opacity: 0.55});
+}
+drawCourt();
+const trails = el('g', {});
+const dots = [];
+for (let k = 0; k < 10; k++) {
+  const g = el('g', {});
+  const off = k < 5;
+  el('circle', {r: 1.15, fill: off ? 'var(--o)' : 'none', stroke: off ? 'none' : 'var(--d)', 'stroke-width': 0.35}, g);
+  const t = el('text', {'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 1.2, 'font-weight': 700,
+    fill: off ? '#fff' : 'var(--d)', 'font-family': 'Outfit, sans-serif'}, g);
+  t.textContent = off ? k + 1 : '';
+  dots.push(g);
+}
+const ball = el('circle', {r: 0.62, fill: '#c2410c', stroke: '#fff', 'stroke-width': 0.18});
+const flash = el('text', {x: 25, y: 11, 'text-anchor': 'middle', 'font-size': 2.4, 'font-weight': 700, fill: 'var(--o)', 'font-family': 'Outfit, sans-serif', opacity: 0});
+
+function place(f) {
+  for (let k = 0; k < 10; k++) dots[k].setAttribute('transform', `translate(${f[2 * k]} ${f[2 * k + 1]})`);
+  ball.setAttribute('cx', f[20]); ball.setAttribute('cy', f[21]);
+  ball.setAttribute('r', f[22] === 'h' ? 0.55 : 0.68);
+}
+function lerpFrame(a, b, t) { const o = []; for (let k = 0; k < 22; k++) o.push(a[k] + (b[k] - a[k]) * t); o.push(t < 0.5 ? a[22] : b[22]); return o; }
+
+// ---- coaches ----
+function forward(coach, c) {
+  let x = c.map((v, i) => (v - coach.mean[i]) / coach.std[i]);
+  coach.layers.forEach(([W, b], li) => {
+    x = W.map((row, j) => row.reduce((s, w, i) => s + w * x[i], b[j]));
+    if (li < coach.layers.length - 1) x = x.map(v => Math.max(0, v));
+  });
+  const m = Math.max(...x), e = x.map(v => Math.exp(v - m)), s = e.reduce((a, b) => a + b, 0);
+  return e.map(v => v / s);
+}
+function rulebook(c) {
+  const r = meta.rulebook;
+  if (c[2] > r.sag_cutoff || c[0] > r.loose_cushion) return 2;
+  if (c[0] < r.tight_cushion) return 4;
+  return 6;
+}
+
+// ---- rendering ----
+const cur = () => starts[meta.defenses[st.d]][st.i];
+function renderPicker() {
+  $('picker').innerHTML = meta.defenses.map((d, k) =>
+    `<button data-d="${k}" aria-pressed="${k === st.d}">${esc(k === 4 ? 'Random defense' : SHORT[k][0].toUpperCase() + SHORT[k].slice(1))}</button>`).join('');
+}
+let ranges;
+function renderClueInputs() {
+  $('clues').innerHTML = CLUES.map(([n, u], k) => `<div class="clue"><label for="c${k}">${n}<output id="o${k}"></output></label>
+    <input type="range" id="c${k}" min="${ranges[k][0]}" max="${ranges[k][1]}" step="0.05"></div>`).join('');
+}
+function syncClues() {
+  st.clues.forEach((v, k) => { $('c' + k).value = v; $('o' + k).textContent = v.toFixed(2) + ' ft'; });
+  const edited = st.clues.some((v, k) => Math.abs(v - cur().clues[k]) > 1e-6);
+  $('edited').innerHTML = edited ? 'Clues edited: the coaches respond live, but "Points here" and replays are for the recorded possession. <button class="ghost" id="resetClues" style="min-height:32px;padding:2px 10px;font-size:13px">Reset clues</button>' : '';
+  $('calls').classList.toggle('dim', edited);
+  renderCalls();
+}
+function renderCalls() {
+  const P = meta.coaches.map(c => forward(c, st.clues));
+  const s = cur(), eps = s.plays.map(p => p.ep), best = eps.indexOf(Math.max(...eps)), rule = rulebook(st.clues);
+  $('callsBody').innerHTML = meta.plays.map((name, a) => `<tr class="play${st.play === a ? ' on' : ''}" data-a="${a}" tabindex="0">
+    <td class="nm">${esc(name)}${a === rule ? '<b class="tag">rule</b>' : ''}</td>
+    ${P.map((p, k) => `<td><div class="bar" style="--c:${COLS[k]}"><i style="width:${(100 * p[a]).toFixed(1)}%"></i><span>${p[a] >= 0.005 ? Math.round(100 * p[a]) + '%' : ''}</span></div></td>`).join('')}
+    <td class="pts${a === best ? ' best' : ''}">${eps[a].toFixed(3)}</td></tr>`).join('');
+}
+function renderSettings() {
+  const s = cur(), d = meta.defenses[st.d], t = s.settings;
+  const how = st.d === 4 ? `${t.helps ? 'helps' : 'no help'} on drives, ${t.screen === 'switch' ? 'switches screens' : t.screen === 'over' ? 'fights over screens' : 'goes under screens'}` : SCHEME[d];
+  $('settings').textContent = `${d[0].toUpperCase() + d.slice(1)}: on-ball cushion ${t.on_ball_cushion} ft, off-ball cushion ${t.off_ball_cushion} ft, sag ${t.sag}, ${how}.`;
+  $('counter').textContent = `${st.i + 1} / ${starts[d].length}`;
+}
+function showStart(keepClues) {
+  stop();
+  const s = cur();
+  if (!keepClues) st.clues = s.clues.slice();
+  st.play = null;
+  place(s.plays[0].frames[0]);
+  trails.innerHTML = '';
+  flash.setAttribute('opacity', 0);
+  $('nowPlay').textContent = 'Setup, before the play is called';
+  $('result').textContent = 'Pick a play to replay it';
+  renderPicker(); renderSettings(); syncClues(); save();
+}
+function stop() { if (anim) cancelAnimationFrame(anim); anim = null; }
+function replay(a) {
+  stop();
+  st.play = a; renderCalls();
+  const p = cur().plays[a], F = p.frames, step = meta.frame_every_ticks * meta.tick_seconds * 1000;
+  $('nowPlay').textContent = meta.plays[a];
+  $('result').textContent = 'Playing…';
+  trails.innerHTML = '';
+  flash.setAttribute('opacity', 0);
+  const trail = el('polyline', {fill: 'none', stroke: '#c2410c', 'stroke-width': 0.18, 'stroke-dasharray': '0.5 0.4', opacity: 0.7}, trails);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const shot = p.shot_value > 0, flyMs = 600;
+  let t0 = null; const pts = [];
+  const finish = () => {
+    const out = shot ? `${p.outcome === 'shot made' ? 'Made' : 'Missed'} ${p.shot_value}: ${Math.round(100 * p.make_chance)}% make chance` : `Turnover: ${p.outcome}`;
+    $('result').textContent = `${out} · ${p.ep.toFixed(2)} expected points`;
+    flash.textContent = shot ? (p.outcome === 'shot made' ? '+' + p.shot_value : 'miss') : 'turnover';
+    flash.setAttribute('opacity', 1);
+  };
+  if (reduce) { place(F[F.length - 1]); finish(); return; }
+  const total = (F.length - 1) * step;
+  const tickFn = now => {
+    if (t0 === null) t0 = now;
+    const el_ = (now - t0) * st.speed;
+    if (el_ < total) {
+      const x = el_ / step, i = Math.floor(x), f = lerpFrame(F[i], F[i + 1], x - i);
+      place(f); pts.push(f[20].toFixed(2) + ',' + f[21].toFixed(2)); trail.setAttribute('points', pts.join(' '));
+      anim = requestAnimationFrame(tickFn);
+    } else if (shot && el_ < total + flyMs) {
+      const last = F[F.length - 1], t = (el_ - total) / flyMs;
+      place(last);
+      ball.setAttribute('cx', last[20] + (25 - last[20]) * t);
+      ball.setAttribute('cy', last[21] + (5.25 - last[21]) * t - Math.sin(Math.PI * t) * 2.5);
+      ball.setAttribute('r', 0.68 + Math.sin(Math.PI * t) * 0.35);
+      anim = requestAnimationFrame(tickFn);
+    } else { place(F[F.length - 1]); if (shot) { ball.setAttribute('cx', 25); ball.setAttribute('cy', p.outcome === 'shot made' ? 5.25 : 7.2); } finish(); anim = null; }
+  };
+  anim = requestAnimationFrame(tickFn);
+}
+function renderAverages() {
+  const keys = ['rulebook expert', ...meta.coaches.map(c => c.name)];
+  const labels = ['Rulebook', 'Imitation student', 'RL coach', 'RL, mix-and-match'];
+  const cols = ['#8a97a8', ...COLS];
+  const lo = 0.5, hi = 1.1, w = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
+  $('multi').innerHTML = meta.defenses.map(d => {
+    const a = meta.averages[d], vals = keys.map(k => a[k]), top = Math.max(...vals);
+    return `<div class="card"><h3>${esc(d[0].toUpperCase() + d.slice(1))}</h3>
+      ${keys.map((k, i) => `<div class="hb" style="--c:${cols[i]}"><span>${labels[i]}</span><span class="t"><i style="width:${w(a[k])}%"></i></span><b${a[k] === top ? ' class="best"' : ''}>${a[k].toFixed(2)}</b></div>`).join('')}
+      <div class="hb" style="--c:var(--soft)"><span>Best fixed play</span><span class="t"><i style="width:${w(a['best single play'][1])}%"></i></span><b>${a['best single play'][1].toFixed(2)}</b></div>
+      <p class="note" style="margin-top:4px">Best fixed play here: ${esc(a['best single play'][0])}.</p></div>`;
+  }).join('');
+}
+
+// ---- state kept across a page reload ----
+function save() { const h = window.claude?.hot; h?.snapshot?.(() => ({d: st.d, i: st.i, clues: st.clues, speed: st.speed})); }
+
+// ---- events ----
+$('picker').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.d = +b.dataset.d; st.i = st.d === 4 ? Math.floor(Math.random() * starts[meta.defenses[4]].length) : 0; showStart(); });
+$('next').addEventListener('click', () => { st.i = (st.i + 1) % starts[meta.defenses[st.d]].length; showStart(); });
+$('prev').addEventListener('click', () => { const n = starts[meta.defenses[st.d]].length; st.i = (st.i - 1 + n) % n; showStart(); });
+$('speed').addEventListener('click', () => { st.speed = st.speed === 1 ? 0.5 : st.speed === 0.5 ? 2 : 1; $('speed').textContent = `Speed ${st.speed}×`; save(); });
+$('clues').addEventListener('input', e => { const k = +e.target.id.slice(1); st.clues[k] = +e.target.value; syncClues(); save(); });
+$('edited').addEventListener('click', e => { if (e.target.id === 'resetClues') { st.clues = cur().clues.slice(); syncClues(); save(); } });
+$('callsBody').addEventListener('click', e => { const r = e.target.closest('tr'); if (r) replay(+r.dataset.a); });
+$('callsBody').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset.a) { e.preventDefault(); replay(+e.target.dataset.a); } });
+
+// ---- load the recorded data, with progress ----
+async function load() {
+  $('result').textContent = 'Loading recorded possessions…';
+  const res = await fetch('coach_explorer_data.json');
+  const reader = res.body.getReader(), parts = []; let got = 0;
+  for (;;) { const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length; $('result').textContent = `Loading recorded possessions… ${(got / 1e6).toFixed(1)} MB`; }
+  const blob = new Blob(parts), arr = JSON.parse(await blob.text());
+  meta = arr[0];
+  for (const d of meta.defenses) starts[d] = [];
+  arr.slice(1).forEach(s => starts[s.defense].push(s));
+  const all = arr.slice(1).map(s => s.clues);
+  ranges = [0, 1, 2, 3].map(k => { const v = all.map(c => c[k]); return [Math.floor(Math.min(...v) - 0.5), Math.ceil(Math.max(...v) + 0.5)]; });
+  renderClueInputs(); renderAverages();
+  const boot = d => {
+    if (d && Number.isInteger(d.d) && d.d < meta.defenses.length) { st.d = d.d; st.i = Math.min(d.i | 0, starts[meta.defenses[d.d]].length - 1); st.speed = d.speed || 1; $('speed').textContent = `Speed ${st.speed}×`; }
+    showStart(); if (d?.clues?.length === 4) { st.clues = d.clues; syncClues(); }
+  };
+  const h = window.claude?.hot;
+  if (h?.ready) h.ready(boot); else boot(h?.data);
+}
+load().catch(err => { $('result').textContent = 'Could not load the recorded possessions. If you opened this as a file, serve the folder instead (python -m http.server -d explorer).'; console.error(err); });
+}
+</script>
+</body>
+</html>
